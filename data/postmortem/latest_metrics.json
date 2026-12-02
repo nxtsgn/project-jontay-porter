@@ -1,28 +1,28 @@
 {
- "day": "2026-11-30",
+ "day": "2026-12-01",
  "utc_window": [
-  "2026-11-30T07:00:00Z",
-  "2026-12-01T07:00:00Z"
+  "2026-12-01T07:00:00Z",
+  "2026-12-02T07:00:00Z"
  ],
- "as_of": "2026-12-01T16:37:07Z",
+ "as_of": "2026-12-02T16:37:08Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 2878,
-   "fills": 4,
-   "unhedged_fills": 1,
+   "plans": 3310,
+   "fills": 1,
+   "unhedged_fills": 0,
    "open_leftovers": 0,
-   "value_usd": 1.12
+   "value_usd": 0.09
   },
   "skipped_at_trader_size": {
-   "plans": 9417,
+   "plans": 5549,
    "fills": 6,
    "unhedged_fills": 2,
    "open_leftovers": 0,
-   "value_usd": 2.45
+   "value_usd": 6.14
   },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 8.29,
-  "skipping_saved_usd": -2.45,
+  "full_size_all_plans_usd": 5.22,
+  "skipping_saved_usd": -6.14,
   "by_kind": {
    "moneyline": {
     "taken_usd": 0.0,
@@ -30,9 +30,9 @@
     "fills": 0
    },
    "prop": {
-    "taken_usd": 1.12,
-    "skipped_usd": 2.45,
-    "fills": 10
+    "taken_usd": 0.09,
+    "skipped_usd": 6.14,
+    "fills": 7
    },
    "spread": {
     "taken_usd": 0.0,
@@ -48,107 +48,116 @@
  },
  "ranking": {
   "used (the trader's actual picks)": {
-   "value_usd": 1.12,
-   "picks": 2878,
-   "fills": 4
+   "value_usd": 0.09,
+   "picks": 3310,
+   "fills": 1
   },
   "biggest edge first": {
-   "value_usd": 1.12,
-   "picks": 2894,
-   "fills": 4
+   "value_usd": 0.09,
+   "picks": 3412,
+   "fills": 1
   },
   "edge per dollar tied up": {
-   "value_usd": 1.12,
-   "picks": 4104,
-   "fills": 4
+   "value_usd": 0.09,
+   "picks": 3935,
+   "fills": 1
   },
   "edge + learner score (the trader's formula)": {
-   "value_usd": 1.12,
-   "picks": 2895,
-   "fills": 4
+   "value_usd": 0.09,
+   "picks": 3417,
+   "fills": 1
   },
   "perfect hindsight (ceiling)": {
-   "value_usd": 1.22,
-   "picks": 2895,
-   "fills": 3
+   "value_usd": 0.09,
+   "picks": 3412,
+   "fills": 1
   }
  },
  "hedger": {
-  "fills_seen": 12,
-  "picked_by_trader": 5,
+  "fills_seen": 8,
+  "picked_by_trader": 1,
   "median_seconds_fill_to_hedge": 3.0,
-  "late_fills_excluded_from_speed": 5,
-  "fully_hedged_share": 0.67,
-  "locked_usd": 1.59,
+  "late_fills_excluded_from_speed": 4,
+  "fully_hedged_share": 0.88,
+  "locked_usd": 0.93,
   "same_fill_vs_5min_sim": {
-   "pairs": 10,
-   "fast_hedged_share": 0.83,
-   "sim_hedged_share": 0.83
+   "pairs": 5,
+   "fast_hedged_share": 1.0,
+   "sim_hedged_share": 0.92
   }
  },
  "reconcile": {
-  "both_saw": 10,
-  "sim_only": 0,
-  "sim_only_within_90s_of_plan": 0,
-  "hedger_only": 0,
-  "hedger_only_late": 0,
-  "status_changed_by_hedger": 1,
-  "reconciled_usd_change": 0.37,
+  "both_saw": 5,
+  "sim_only": 2,
+  "sim_only_within_90s_of_plan": 1,
+  "hedger_only": 1,
+  "hedger_only_late": 1,
+  "status_changed_by_hedger": 2,
+  "reconciled_usd_change": 0.15,
   "examples": [
    {
-    "player": "Cameron Johnson",
+    "player": "Alperen Sengun",
     "sim": "UNHEDGED",
     "hedger": "hedged",
     "usd": [
      -0.0,
-     0.37
+     0.06
+    ]
+   },
+   {
+    "player": "Darryn Peterson",
+    "sim": "UNHEDGED",
+    "hedger": "hedged",
+    "usd": [
+     -0.0,
+     0.09
     ]
    }
   ]
  },
  "gaps": {
-  "gaps": 316,
-  "too_good_to_be_real": 2,
-  "median_seconds": 185,
-  "lasted_30s_plus": 264,
+  "gaps": 522,
+  "too_good_to_be_real": 9,
+  "median_seconds": 288,
+  "lasted_30s_plus": 462,
   "catchable": 0,
   "catchable_value_usd": 0
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-11-30T07:00:00Z",
-  "groups": 135,
-  "predicted_c_per_contract": -0.002,
-  "actual_c_per_contract": 0.004,
-  "rank_correlation": -0.024,
+  "model_trained_on_outcomes_before": "2026-12-01T07:00:00Z",
+  "groups": 138,
+  "predicted_c_per_contract": -0.006,
+  "actual_c_per_contract": 0.012,
+  "rank_correlation": -0.035,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.008,
-    "actual_c": 0.02,
-    "plans": 2459,
+    "predicted_c": -0.025,
+    "actual_c": 0.059,
+    "plans": 1771,
     "fills": 7
    },
    {
-    "predicted_c": -0.001,
+    "predicted_c": -0.004,
     "actual_c": 0.0,
-    "plans": 2459,
-    "fills": 3
-   },
-   {
-    "predicted_c": -0.001,
-    "actual_c": 0.0,
-    "plans": 2459,
+    "plans": 1772,
     "fills": 0
    },
    {
     "predicted_c": -0.001,
     "actual_c": 0.0,
-    "plans": 2459,
+    "plans": 1772,
+    "fills": 0
+   },
+   {
+    "predicted_c": -0.001,
+    "actual_c": 0.0,
+    "plans": 1772,
     "fills": 0
    },
    {
     "predicted_c": 0.002,
     "actual_c": 0.0,
-    "plans": 2459,
+    "plans": 1772,
     "fills": 0
    }
   ],
@@ -158,58 +167,58 @@
  "orders_pulled_hedge_moved": 3,
  "notable_fills": [
   {
-   "player_or_game": "Saddiq Bey",
-   "market": "rebounds",
+   "player_or_game": "Tyrese Proctor",
+   "market": "assists",
    "sport": "nba",
-   "taken": true,
+   "taken": false,
    "status": "hedged",
-   "contracts": 5.0,
-   "value_usd": -0.1
+   "contracts": 7,
+   "value_usd": -0.23
   },
   {
-   "player_or_game": "Stephon Castle",
+   "player_or_game": "Alperen Sengun",
    "market": "pra",
    "sport": "nba",
    "taken": false,
    "status": "hedged",
-   "contracts": 6,
-   "value_usd": -0.0
+   "contracts": 5,
+   "value_usd": 0.06
   },
   {
-   "player_or_game": "Trey Murphy III",
+   "player_or_game": "Darryn Peterson",
    "market": "pra",
    "sport": "nba",
    "taken": false,
    "status": "hedged",
    "contracts": 7,
-   "value_usd": -0.0
+   "value_usd": 0.09
   },
   {
-   "player_or_game": "Hugo Gonz\u00e1lez",
-   "market": "rebounds",
-   "sport": "nba",
-   "taken": false,
-   "status": "UNHEDGED",
-   "contracts": 7,
-   "value_usd": 0.62
-  },
-  {
-   "player_or_game": "Cameron Johnson",
-   "market": "rebounds",
+   "player_or_game": "Tyrese Proctor",
+   "market": "assists",
    "sport": "nba",
    "taken": true,
-   "status": "PARTIAL",
-   "contracts": 8.0,
-   "value_usd": 0.74
+   "status": "hedged",
+   "contracts": 10.0,
+   "value_usd": 0.09
   },
   {
-   "player_or_game": "Julian Champagnie",
-   "market": "rebounds",
+   "player_or_game": "Alperen Sengun",
+   "market": "pra",
+   "sport": "nba",
+   "taken": false,
+   "status": "UNHEDGED",
+   "contracts": 5,
+   "value_usd": 2.7
+  },
+  {
+   "player_or_game": "Darryn Peterson",
+   "market": "pra",
    "sport": "nba",
    "taken": false,
    "status": "UNHEDGED",
    "contracts": 7,
-   "value_usd": 1.68
+   "value_usd": 3.43
   }
  ],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
