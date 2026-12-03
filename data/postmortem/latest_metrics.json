@@ -1,38 +1,38 @@
 {
- "day": "2026-12-01",
+ "day": "2026-12-02",
  "utc_window": [
-  "2026-12-01T07:00:00Z",
-  "2026-12-02T07:00:00Z"
+  "2026-12-02T07:00:00Z",
+  "2026-12-03T07:00:00Z"
  ],
- "as_of": "2026-12-02T16:37:08Z",
+ "as_of": "2026-12-03T16:37:28Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 3310,
-   "fills": 1,
+   "plans": 3732,
+   "fills": 8,
    "unhedged_fills": 0,
    "open_leftovers": 0,
-   "value_usd": 0.09
+   "value_usd": 0.07
   },
   "skipped_at_trader_size": {
-   "plans": 5549,
-   "fills": 6,
-   "unhedged_fills": 2,
+   "plans": 5445,
+   "fills": 4,
+   "unhedged_fills": 1,
    "open_leftovers": 0,
-   "value_usd": 6.14
+   "value_usd": -1.78
   },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 5.22,
-  "skipping_saved_usd": -6.14,
+  "full_size_all_plans_usd": -1.5,
+  "skipping_saved_usd": 1.78,
   "by_kind": {
    "moneyline": {
     "taken_usd": 0.0,
-    "skipped_usd": 0.0,
-    "fills": 0
+    "skipped_usd": -1.74,
+    "fills": 1
    },
    "prop": {
-    "taken_usd": 0.09,
-    "skipped_usd": 6.14,
-    "fills": 7
+    "taken_usd": 0.07,
+    "skipped_usd": -0.04,
+    "fills": 11
    },
    "spread": {
     "taken_usd": 0.0,
@@ -48,177 +48,158 @@
  },
  "ranking": {
   "used (the trader's actual picks)": {
-   "value_usd": 0.09,
-   "picks": 3310,
-   "fills": 1
+   "value_usd": 0.07,
+   "picks": 3732,
+   "fills": 8
   },
   "biggest edge first": {
-   "value_usd": 0.09,
-   "picks": 3412,
-   "fills": 1
+   "value_usd": 0.07,
+   "picks": 3749,
+   "fills": 8
   },
   "edge per dollar tied up": {
-   "value_usd": 0.09,
-   "picks": 3935,
-   "fills": 1
+   "value_usd": 0.07,
+   "picks": 4086,
+   "fills": 8
   },
   "edge + learner score (the trader's formula)": {
-   "value_usd": 0.09,
-   "picks": 3417,
-   "fills": 1
+   "value_usd": 0.07,
+   "picks": 3748,
+   "fills": 8
   },
   "perfect hindsight (ceiling)": {
-   "value_usd": 0.09,
-   "picks": 3412,
-   "fills": 1
+   "value_usd": 0.07,
+   "picks": 3748,
+   "fills": 7
   }
  },
  "hedger": {
-  "fills_seen": 8,
-  "picked_by_trader": 1,
+  "fills_seen": 10,
+  "picked_by_trader": 6,
   "median_seconds_fill_to_hedge": 3.0,
-  "late_fills_excluded_from_speed": 4,
-  "fully_hedged_share": 0.88,
-  "locked_usd": 0.93,
+  "late_fills_excluded_from_speed": 5,
+  "fully_hedged_share": 0.9,
+  "locked_usd": -0.09,
   "same_fill_vs_5min_sim": {
-   "pairs": 5,
-   "fast_hedged_share": 1.0,
-   "sim_hedged_share": 0.92
+   "pairs": 9,
+   "fast_hedged_share": 0.03,
+   "sim_hedged_share": 0.03
   }
  },
  "reconcile": {
-  "both_saw": 5,
-  "sim_only": 2,
-  "sim_only_within_90s_of_plan": 1,
+  "both_saw": 9,
+  "sim_only": 3,
+  "sim_only_within_90s_of_plan": 0,
   "hedger_only": 1,
-  "hedger_only_late": 1,
-  "status_changed_by_hedger": 2,
-  "reconciled_usd_change": 0.15,
-  "examples": [
-   {
-    "player": "Alperen Sengun",
-    "sim": "UNHEDGED",
-    "hedger": "hedged",
-    "usd": [
-     -0.0,
-     0.06
-    ]
-   },
-   {
-    "player": "Darryn Peterson",
-    "sim": "UNHEDGED",
-    "hedger": "hedged",
-    "usd": [
-     -0.0,
-     0.09
-    ]
-   }
-  ]
+  "hedger_only_late": 0,
+  "status_changed_by_hedger": 0,
+  "reconciled_usd_change": 0,
+  "examples": []
  },
  "gaps": {
-  "gaps": 522,
-  "too_good_to_be_real": 9,
-  "median_seconds": 288,
-  "lasted_30s_plus": 462,
-  "catchable": 0,
-  "catchable_value_usd": 0
+  "gaps": 923,
+  "too_good_to_be_real": 8,
+  "median_seconds": 383,
+  "lasted_30s_plus": 870,
+  "catchable": 1,
+  "catchable_value_usd": 0.02
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-12-01T07:00:00Z",
+  "model_trained_on_outcomes_before": "2026-12-02T07:00:00Z",
   "groups": 138,
-  "predicted_c_per_contract": -0.006,
-  "actual_c_per_contract": 0.012,
-  "rank_correlation": -0.035,
+  "predicted_c_per_contract": -0.005,
+  "actual_c_per_contract": -0.001,
+  "rank_correlation": 0.022,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.025,
-    "actual_c": 0.059,
-    "plans": 1771,
-    "fills": 7
+    "predicted_c": -0.028,
+    "actual_c": -0.0,
+    "plans": 1835,
+    "fills": 1
    },
    {
-    "predicted_c": -0.004,
-    "actual_c": 0.0,
-    "plans": 1772,
-    "fills": 0
-   },
-   {
-    "predicted_c": -0.001,
-    "actual_c": 0.0,
-    "plans": 1772,
-    "fills": 0
+    "predicted_c": -0.003,
+    "actual_c": -0.0,
+    "plans": 1835,
+    "fills": 8
    },
    {
     "predicted_c": -0.001,
     "actual_c": 0.0,
-    "plans": 1772,
+    "plans": 1836,
     "fills": 0
    },
    {
-    "predicted_c": 0.002,
+    "predicted_c": -0.0,
     "actual_c": 0.0,
-    "plans": 1772,
+    "plans": 1835,
     "fills": 0
+   },
+   {
+    "predicted_c": 0.007,
+    "actual_c": -0.005,
+    "plans": 1836,
+    "fills": 3
    }
   ],
   "plans_in_skip_groups": 0,
   "skip_groups_actual_usd": 0
  },
- "orders_pulled_hedge_moved": 3,
+ "orders_pulled_hedge_moved": 1,
  "notable_fills": [
   {
-   "player_or_game": "Tyrese Proctor",
-   "market": "assists",
+   "player_or_game": "Louisville vs Texas",
+   "market": "margin",
+   "sport": "wcbb",
+   "taken": false,
+   "status": "UNHEDGED",
+   "contracts": 18,
+   "value_usd": -1.74
+  },
+  {
+   "player_or_game": "Isaiah Stewart",
+   "market": "threes",
    "sport": "nba",
    "taken": false,
    "status": "hedged",
-   "contracts": 7,
-   "value_usd": -0.23
+   "contracts": 6,
+   "value_usd": -0.04
   },
   {
-   "player_or_game": "Alperen Sengun",
-   "market": "pra",
+   "player_or_game": "Brook Lopez",
+   "market": "threes",
    "sport": "nba",
-   "taken": false,
+   "taken": true,
    "status": "hedged",
-   "contracts": 5,
-   "value_usd": 0.06
+   "contracts": 6.0,
+   "value_usd": -0.0
   },
   {
-   "player_or_game": "Darryn Peterson",
-   "market": "pra",
-   "sport": "nba",
-   "taken": false,
-   "status": "hedged",
-   "contracts": 7,
-   "value_usd": 0.09
-  },
-  {
-   "player_or_game": "Tyrese Proctor",
+   "player_or_game": "Brook Lopez",
    "market": "assists",
    "sport": "nba",
    "taken": true,
    "status": "hedged",
+   "contracts": 6.0,
+   "value_usd": -0.0
+  },
+  {
+   "player_or_game": "Joan Beringer",
+   "market": "rebounds",
+   "sport": "nba",
+   "taken": true,
+   "status": "hedged",
    "contracts": 10.0,
-   "value_usd": 0.09
+   "value_usd": 0.04
   },
   {
-   "player_or_game": "Alperen Sengun",
-   "market": "pra",
+   "player_or_game": "Devin Booker",
+   "market": "steals",
    "sport": "nba",
-   "taken": false,
-   "status": "UNHEDGED",
-   "contracts": 5,
-   "value_usd": 2.7
-  },
-  {
-   "player_or_game": "Darryn Peterson",
-   "market": "pra",
-   "sport": "nba",
-   "taken": false,
-   "status": "UNHEDGED",
-   "contracts": 7,
-   "value_usd": 3.43
+   "taken": true,
+   "status": "hedged",
+   "contracts": 7.0,
+   "value_usd": 0.04
   }
  ],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
