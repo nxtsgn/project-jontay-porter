@@ -1,33 +1,33 @@
 {
- "day": "2026-12-05",
+ "day": "2026-12-06",
  "utc_window": [
-  "2026-12-05T07:00:00Z",
-  "2026-12-06T07:00:00Z"
+  "2026-12-06T07:00:00Z",
+  "2026-12-07T07:00:00Z"
  ],
- "as_of": "2026-12-06T16:37:01Z",
+ "as_of": "2026-12-07T16:36:59Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 2669,
+   "plans": 998,
    "fills": 1,
    "unhedged_fills": 0,
    "open_leftovers": 0,
-   "value_usd": 0.01
+   "value_usd": 0.05
   },
   "skipped_at_trader_size": {
-   "plans": 16476,
-   "fills": 1,
+   "plans": 1672,
+   "fills": 0,
    "unhedged_fills": 0,
    "open_leftovers": 0,
-   "value_usd": 0.14
+   "value_usd": 0.0
   },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 0.68,
-  "skipping_saved_usd": -0.14,
+  "full_size_all_plans_usd": 0.24,
+  "skipping_saved_usd": -0.0,
   "by_kind": {
    "moneyline": {
-    "taken_usd": 0.0,
+    "taken_usd": 0.05,
     "skipped_usd": 0.0,
-    "fills": 0
+    "fills": 1
    },
    "prop": {
     "taken_usd": 0.0,
@@ -35,9 +35,9 @@
     "fills": 0
    },
    "spread": {
-    "taken_usd": 0.01,
-    "skipped_usd": 0.14,
-    "fills": 2
+    "taken_usd": 0.0,
+    "skipped_usd": 0.0,
+    "fills": 0
    },
    "total": {
     "taken_usd": 0.0,
@@ -48,28 +48,28 @@
  },
  "ranking": {
   "used (the trader's actual picks)": {
-   "value_usd": 0.01,
-   "picks": 2669,
+   "value_usd": 0.05,
+   "picks": 998,
    "fills": 1
   },
   "biggest edge first": {
-   "value_usd": 0.01,
-   "picks": 2809,
+   "value_usd": 0.05,
+   "picks": 1000,
    "fills": 1
   },
   "edge per dollar tied up": {
-   "value_usd": 0.01,
-   "picks": 4478,
+   "value_usd": 0.05,
+   "picks": 1099,
    "fills": 1
   },
   "edge + learner score (the trader's formula)": {
-   "value_usd": 0.01,
-   "picks": 2811,
+   "value_usd": 0.05,
+   "picks": 999,
    "fills": 1
   },
   "perfect hindsight (ceiling)": {
-   "value_usd": 0.01,
-   "picks": 2809,
+   "value_usd": 0.05,
+   "picks": 1000,
    "fills": 1
   }
  },
@@ -88,8 +88,8 @@
  },
  "reconcile": {
   "both_saw": 0,
-  "sim_only": 2,
-  "sim_only_within_90s_of_plan": 1,
+  "sim_only": 1,
+  "sim_only_within_90s_of_plan": 0,
   "hedger_only": 0,
   "hedger_only_late": 0,
   "status_changed_by_hedger": 0,
@@ -97,49 +97,49 @@
   "examples": []
  },
  "gaps": {
-  "gaps": 3,
+  "gaps": 1,
   "too_good_to_be_real": 0,
-  "median_seconds": 14,
+  "median_seconds": 999,
   "lasted_30s_plus": 1,
   "catchable": 0,
   "catchable_value_usd": 0
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-12-05T07:00:00Z",
+  "model_trained_on_outcomes_before": "2026-12-06T07:00:00Z",
   "groups": 139,
-  "predicted_c_per_contract": -0.001,
+  "predicted_c_per_contract": -0.008,
   "actual_c_per_contract": 0.0,
-  "rank_correlation": 0.009,
+  "rank_correlation": -0.03,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.005,
+    "predicted_c": -0.052,
+    "actual_c": 0.001,
+    "plans": 534,
+    "fills": 1
+   },
+   {
+    "predicted_c": -0.003,
     "actual_c": 0.0,
-    "plans": 3829,
+    "plans": 534,
     "fills": 0
    },
    {
     "predicted_c": -0.001,
     "actual_c": 0.0,
-    "plans": 3829,
+    "plans": 534,
     "fills": 0
    },
    {
     "predicted_c": -0.0,
     "actual_c": 0.0,
-    "plans": 3829,
+    "plans": 534,
     "fills": 0
    },
    {
-    "predicted_c": 0.0,
+    "predicted_c": 0.017,
     "actual_c": 0.0,
-    "plans": 3829,
+    "plans": 534,
     "fills": 0
-   },
-   {
-    "predicted_c": 0.0,
-    "actual_c": 0.0,
-    "plans": 3829,
-    "fills": 2
    }
   ],
   "plans_in_skip_groups": 0,
@@ -148,40 +148,22 @@
  "orders_pulled_hedge_moved": 0,
  "notable_fills": [
   {
-   "player_or_game": "Los Angeles C vs Minnesota",
+   "player_or_game": "Wake Forest vs Auburn",
    "market": "margin",
-   "sport": "nba",
+   "sport": "wcbb",
    "taken": true,
    "status": "hedged",
-   "contracts": 6.0,
-   "value_usd": 0.01
+   "contracts": 14.0,
+   "value_usd": 0.05
   },
   {
-   "player_or_game": "Washington vs New York",
+   "player_or_game": "Wake Forest vs Auburn",
    "market": "margin",
-   "sport": "nba",
-   "taken": false,
-   "status": "hedged",
-   "contracts": 11,
-   "value_usd": 0.14
-  },
-  {
-   "player_or_game": "Los Angeles C vs Minnesota",
-   "market": "margin",
-   "sport": "nba",
+   "sport": "wcbb",
    "taken": true,
    "status": "hedged",
-   "contracts": 6.0,
-   "value_usd": 0.01
-  },
-  {
-   "player_or_game": "Washington vs New York",
-   "market": "margin",
-   "sport": "nba",
-   "taken": false,
-   "status": "hedged",
-   "contracts": 11,
-   "value_usd": 0.14
+   "contracts": 14.0,
+   "value_usd": 0.05
   }
  ],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
