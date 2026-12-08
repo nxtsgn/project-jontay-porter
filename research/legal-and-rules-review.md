@@ -135,3 +135,26 @@ Rule: a pair is only "arbitrage" if every edge case above leaves you >= 0. Other
   automated).
 - Sources: azmirror.com (17 Mar 2026), coindesk.com (17 Mar 2026), covers.com (Ninth Circuit rehearing, Sep 2026),
   natlawreview.com, supremecourt.gov docket 26-299, predictionmarketspicks.com (Polymarket US in Arizona, Nov 2026).
+
+## 11. Arizona legal re-check (2026-12-08). Secondary sources plus the Supreme Court dockets; not legal advice.
+- **Ninth Circuit:** denied Kalshi rehearing en banc in the Nevada case on 4 Nov 2026 (no judge asked for a vote). The
+  28 Aug ruling (sports contracts are not swaps; states may regulate) is now settled Ninth Circuit law, which binds Arizona.
+- **Arizona (Kalshi):** Judge Liburdi's 5 May injunction still blocks Arizona's criminal case. AG Mayes's motion to vacate it
+  (Ninth Circuit, Sept 2026) is pending; no ruling found. With rehearing denied, the injunction's basis is undercut:
+  **likely to be lifted; timing unknown.**
+- **Supreme Court:** briefs in opposition filed 7 Dec in 26-299 (NJ v. Kalshi). Kalshi asks the Court to wait, citing the
+  new CFTC rule. 26-338 (Robinhood v. Nevada) and 26-344 (Crypto.com v. Nevada): Nevada's briefs plus 34-state amicus filed 7 Dec.
+  Earliest conference about January 2027; nothing granted yet.
+- **CFTC final rule (approved 4 Dec 2026):** amends Reg. 40.11; case-by-case review of sports contracts. Game outcomes and
+  player stats favored; injuries, officiating and youth sports disfavored. Effective 60 days after Federal Register
+  publication (not yet published). It rescinds a rule the Ninth Circuit relied on; Kalshi says this could reopen its losses.
+  It does not decide whether sports contracts are swaps, and courts have not weighed it yet.
+- **Polymarket US:** still no Arizona action found. Elsewhere it is being pushed out of sports state by state (Michigan
+  agreement, Ohio and Tennessee orders, Nevada injunction, suits in Rhode Island, New York and Louisiana).
+- **Meaning for this project:** nothing yet stops an Arizona resident from using both venues. The biggest risk is that the
+  Ninth Circuit lifts the Arizona injunction and Kalshi restricts Arizona, possibly mid-position, which would strand one leg.
+  A second risk is that Arizona turns to Polymarket US next. Re-check when the Ninth Circuit rules on Arizona's motion, when
+  the Supreme Court acts (January), and when the CFTC rule is published.
+- Sources: defirate.com, yogonet.com, cdcgaming.com (Ninth Circuit rehearing denial, Nov 2026); azmirror.com (25 Sep 2026);
+  cnbc.com (7 Dec 2026); supremecourt.gov dockets 26-299, 26-338, 26-344; covers.com, defirate.com (CFTC rule, Dec 2026);
+  yahoo.com, bettingnews.com (Polymarket Michigan).
