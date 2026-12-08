@@ -10,7 +10,7 @@ So the hedge is a sure profit when  yes_ask(L1) + no_ask(L2) + fees < 1.  With L
 cross-venue arbitrage; with L1 < L2 it is a "ladder" gap (e.g. 25+ priced above 20+). Both venues and same-venue pairs count.
 
 Fees are each venue's taker formula, coef x C x p x (1-p) per order: Kalshi 0.07, rounded up to the cent; Polymarket US uses
-the market's feeCoefficient (0.095 base tier), banker's-rounded to the cent. Resting (maker) orders would be cheaper; not modeled.
+the API taker coefficient (0.0695; the market's own feeCoefficient is the higher app rate), banker's-rounded to the cent. Resting (maker) orders would be cheaper; not modeled.
 
 Player didn't play: Kalshi settles to "fair price" and Polymarket US to "last fair market price", so neither leg is a forced
 loss; the hedge is no longer guaranteed exactly $1 but there is no one-sided wipeout like the international site had.
@@ -163,8 +163,8 @@ def size_up(o, budget):
     if c < 1:
         o.update(contracts=0, fees=0, net_total=0)
         return o
-    fees = fee(o["a_venue"], f(o.get("a_fee_coef")) or (0.07 if o["a_venue"] == "kalshi" else 0.095), o["a_price"], c) + \
-        fee(o["b_venue"], f(o.get("b_fee_coef")) or (0.07 if o["b_venue"] == "kalshi" else 0.095), o["b_price"], c)
+    fees = fee(o["a_venue"], f(o.get("a_fee_coef")) or (0.07 if o["a_venue"] == "kalshi" else 0.0695), o["a_price"], c) + \
+        fee(o["b_venue"], f(o.get("b_fee_coef")) or (0.07 if o["b_venue"] == "kalshi" else 0.0695), o["b_price"], c)
     net = 1 - o["cost"] - fees / c
     o.update(contracts=c, fees=round(fees, 2), net_per_contract=round(net, 4), net_total=round(net * c, 2))
     return o

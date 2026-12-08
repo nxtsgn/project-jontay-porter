@@ -59,7 +59,7 @@ proposal. Change any of them.
 
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.
-- **Sports:** NBA, NFL, NHL (added Dec 8), college football (P4 + Notre Dame), men's and women's college basketball (your conference list).
+- **Sports:** NBA, NFL, NHL (added Dec 8), soccer spreads and totals only (added Dec 8: Premier League, Champions League, Europa League, Conference League, La Liga, Bundesliga, Serie A, EFL Championship; 90 minutes plus stoppage time on both venues; 3-way moneylines not traded), college football (P4 + Notre Dame), men's and women's college basketball (your conference list).
 - **Markets:** moneylines, spreads, totals, player props (with the prop caps above).
 - **Timing:** only games starting within the next 48 hours. No new trades in the last 10 minutes before tip-off/kickoff, and
   **no in-game trading.**

@@ -44,6 +44,10 @@ UA = {"User-Agent": "project-jontay-porter/0.3 (read-only research)"}
 
 KALSHI_FEE = 0.07  # taker coefficient, fee rounds up to the cent per order
 PMUS_FEE_DEFAULT = 0.095  # Polymarket US base-tier taker coefficient since 2026-11-06; markets report their own
+# The bot trades through the API, and API taker trades pay a flat coefficient of 0.0695 at any volume
+# (docs.polymarket.us/fees, read 2026-12-08). The market's own feeCoefficient (0.11 since Nov 26) is the app/web
+# tier-1 rate. The extra 70% API taker rebate runs only through Dec 31, 2026 and is NOT counted (conservative).
+PMUS_API_FEE = 0.0695
 MONTHS = {m: i + 1 for i, m in enumerate("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split())}
 
 # Per sport: Kalshi series (game / spread / total / props) and Polymarket US league code + prop slug codes.
@@ -72,6 +76,67 @@ SPORTS = {
     "wcbb": dict(college=True, conf=T.BASKETBALL_SET, pm="wcbb", game="KXNCAAWBGAME", spread="KXNCAAWBSPREAD",
                  total="KXNCAAWBTOTAL", props={}, pm_props={}),
 }
+# Soccer (added 2026-12-08): full-match spreads and totals only. Both venues settle on 90 minutes plus stoppage time
+# (no extra time or penalties); a match postponed > 48 h settles to fair price on both. Moneylines are 3-way (a draw
+# is possible), so they are NOT mapped: "team wins" is not the complement of "opponent wins". Team codes differ
+# between venues (Kalshi LFC vs Polymarket US liv), so games are matched by date + team-name similarity instead.
+SOCCER_LEAGUES = {"epl": "EPL", "ucl": "UCL", "uel": "UEL", "uecl": "UECL", "lal": "LALIGA", "bun": "BUNDESLIGA",
+                  "sea": "SERIEA", "eflch": "EFLCHAMPIONSHIP"}
+for _pm, _k in SOCCER_LEAGUES.items():
+    SPORTS[_pm] = dict(college=False, soccer=True, pm=_pm, game=f"KX{_k}GAME", spread=f"KX{_k}SPREAD",
+                       total=f"KX{_k}TOTAL", props={}, pm_props={})
+SOCCER_STOP = {"fc", "afc", "cf", "ac", "sc", "sv", "ssc", "calcio", "club", "de", "la", "the", "fk", "sk", "nk", "cd",
+               "rcd", "vfb", "vfl", "tsg", "us", "as", "real", "sl", "cs", "1907", "04", "05", "1899", "1846", "1913"}
+# Polymarket US games for each soccer league, filled by pmus_rows before kalshi_rows runs: {sport: {date: [(code, name)...]}}
+SOCCER_PM_GAMES = {}
+# Kickoff per Polymarket US game. Kalshi's soccer occurrence_datetime is about 4 h AFTER kickoff (checked 2026-12-08),
+# which would let the bot enter after the match started, so Kalshi soccer rows take this kickoff instead.
+SOCCER_KICKOFF = {}
+
+
+# Kalshi short names that share no word with Polymarket US's full club name. Extend when the collector reports
+# a soccer game listed on only one venue.
+SOCCER_ALIAS = {"santander": "racing", "bilbao": "athletic", "eindhoven": "psv", "enschede": "twente"}
+
+
+def soccer_tokens(name):
+    import unicodedata
+    n = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    n = SOCCER_ALIAS.get(n.strip(), n)
+    toks = [t for t in re.split(r"[^a-z0-9]+", n) if t]
+    core = [t for t in toks if t not in SOCCER_STOP]
+    return core or toks
+
+
+def soccer_sim(a, b):
+    """0..1 similarity of two club names (token containment, then string ratio)."""
+    import difflib
+    ta, tb = soccer_tokens(a), soccer_tokens(b)
+    if not ta or not tb:
+        return 0.0
+    sa, sb = set(ta), set(tb)
+    if sa <= sb or sb <= sa:
+        return 1.0
+    pref = any(x.startswith(y) or y.startswith(x) for x in sa for y in sb if min(len(x), len(y)) >= 4)
+    r = difflib.SequenceMatcher(None, " ".join(ta), " ".join(tb)).ratio()
+    return max(r, 0.85 if pref else 0.0)
+
+
+def soccer_match(sport, date, kcodes):
+    """Map Kalshi {code: name} for one game to Polymarket US slug codes, or None. A pairing counts when one team
+    matches strongly (>= 0.85, or identical codes) and the other at least weakly (>= 0.3), or both >= 0.6."""
+    best, best_sc = None, 0.0
+    (c1, n1), (c2, n2) = kcodes.items()
+    for (pa, na), (pb, nb) in SOCCER_PM_GAMES.get(sport, {}).get(date, []):
+        for (x, nx), (y, ny) in (((pa, na), (pb, nb)), ((pb, nb), (pa, na))):
+            s1 = 1.0 if c1.lower() == x else soccer_sim(n1, nx)
+            s2 = 1.0 if c2.lower() == y else soccer_sim(n2, ny)
+            ok = (max(s1, s2) >= 0.85 and min(s1, s2) >= 0.3) or min(s1, s2) >= 0.6
+            if ok and s1 + s2 > best_sc:
+                best, best_sc = {c1: x, c2: y}, s1 + s2
+    return best
+
+
 # Pro team codes normalized to Kalshi's (lowercase). Extend if the summary reports games on only one venue.
 PRO_ALIAS = {"nba": {"ny": "nyk", "sa": "sas", "gs": "gsw", "no": "nop", "pho": "phx", "bk": "bkn", "uth": "uta", "wsh": "was"},
              "nfl": {"jax": "jac", "lar": "la", "wsh": "was", "lvr": "lv"},
@@ -136,6 +201,8 @@ class Game:
 
 
 def team_key(sport, code=None, name=None):
+    if SPORTS[sport].get("soccer"):
+        return (code or "").lower()
     if SPORTS[sport]["college"]:
         return T.norm(name)
     c = (code or "").lower()
@@ -162,7 +229,7 @@ def kalshi_markets(series):
 
 def kalshi_rows(sport, ts):
     cfg = SPORTS[sport]
-    games, mk = {}, kalshi_markets(cfg["game"])
+    games, mk, kickoff = {}, kalshi_markets(cfg["game"]), {}
     # game markets name both teams: KXNCAAFGAME-26NOV21LSUTENN-TENN (yes_sub_title "Tennessee")
     by_event = {}
     for m in mk:
@@ -170,10 +237,22 @@ def kalshi_rows(sport, ts):
         by_event.setdefault(seg, {})[code] = m.get("yes_sub_title") or ""
     for seg, codes in by_event.items():
         d = re.match(r"(\d\d)([A-Z]{3})(\d\d)", seg)
+        if cfg.get("soccer"):
+            codes = {c: n for c, n in codes.items() if c != "TIE"}
         if len(codes) != 2 or not d:
             continue
         date = f"20{d[1]}-{MONTHS[d[2]]:02d}-{d[3]}"
-        keys = {c: team_key(sport, c, n) for c, n in codes.items()}
+        if cfg.get("soccer"):
+            keys = soccer_match(sport, date, codes)
+            if not keys:
+                continue
+            pa, pb = keys.values()
+            ko = SOCCER_KICKOFF.get((sport, date, pa, pb)) or SOCCER_KICKOFF.get((sport, date, pb, pa))
+            if not ko:
+                continue  # no trusted kickoff time: skip rather than risk trading after the start
+            kickoff[seg] = ko
+        else:
+            keys = {c: team_key(sport, c, n) for c, n in codes.items()}
         g = Game(sport, date, set(keys.values()))
         if g.canon:
             games[seg] = (g, keys)
@@ -184,10 +263,11 @@ def kalshi_rows(sport, ts):
                 "yes_bid": num(m.get("yes_bid_dollars")), "yes_ask": num(m.get("yes_ask_dollars")),
                 "no_bid": num(m.get("no_bid_dollars")), "no_ask": num(m.get("no_ask_dollars")),
                 "volume": num(m.get("volume_fp")), "fee_coef": KALSHI_FEE, "event_time": m.get("occurrence_datetime"),
-                "title": m.get("yes_sub_title") or m.get("title") or "", "flipped": 0, "ts_utc": ts}
+                "title": m.get("yes_sub_title") or m.get("title") or "", "flipped": 0, "ts_utc": ts,
+                **({"event_time": kickoff[m["ticker"].split("-")[1]]} if m["ticker"].split("-")[1] in kickoff else {})}
 
     rows = []
-    for m in mk:
+    for m in ([] if cfg.get("soccer") else mk):  # soccer moneylines are 3-way: not mapped
         seg, code = m["ticker"].split("-")[1], m["ticker"].split("-")[-1]
         if seg in games:
             g, keys = games[seg]
@@ -303,6 +383,20 @@ def pmus_rows(sport, ts, markets):
         if s[1] == "aec" and not s[6]:
             for code, side in zip((s[3], s[4]), m.get("marketSides") or []):
                 names[code] = (side.get("team") or {}).get("name") or side.get("description") or code
+    if cfg.get("soccer"):  # names from the 3-way result markets (atc-...-<code>)
+        for m, s in mine:
+            if s[1] == "atc" and s[6] in (s[3], s[4]):
+                for side in m.get("marketSides") or []:
+                    t = side.get("team") or {}
+                    if t.get("name"):
+                        names[s[6]] = t["name"]
+        games = {}
+        for m, s in mine:
+            if s[3] in names and s[4] in names:
+                games.setdefault(s[5], set()).add(((s[3], names[s[3]]), (s[4], names[s[4]])))
+                if m.get("gameStartTime"):
+                    SOCCER_KICKOFF[(sport, s[5], s[3], s[4])] = m["gameStartTime"]
+        SOCCER_PM_GAMES[sport] = {d: sorted(v) for d, v in games.items()}
     if cfg["college"]:
         # moneylines listed before the listing window: fetch them by slug once per game for the team names
         missing = {(s[3], s[4], s[5]) for m, s in mine if s[3] not in names or s[4] not in names}
@@ -313,7 +407,9 @@ def pmus_rows(sport, ts, markets):
     rows = []
     for m, s in mine:
         kind, a, h, date, rest = s[1], s[3], s[4], s[5], s[6] or ""
-        if cfg["college"] and (a not in names or h not in names):
+        if (cfg["college"] or cfg.get("soccer")) and (a not in names or h not in names):
+            continue
+        if cfg.get("soccer") and kind not in ("asc", "tsc"):
             continue
         ka, kh = team_key(sport, a, names.get(a)), team_key(sport, h, names.get(h))
         g = Game(sport, date, {ka, kh})
@@ -326,7 +422,7 @@ def pmus_rows(sport, ts, markets):
         r = {"ts_utc": ts, "venue": "polymarket_us", "sport": sport, "market_id": m["slug"], "game_date": date,
              "teams": g.teams, "market_type": "", "player": "", "line": None,
              "yes_bid": quotes[0], "yes_ask": quotes[1], "no_bid": quotes[2], "no_ask": quotes[3],
-             "volume": "", "fee_coef": num(m.get("feeCoefficient")) or PMUS_FEE_DEFAULT,
+             "volume": "", "fee_coef": min(num(m.get("feeCoefficient")) or PMUS_FEE_DEFAULT, PMUS_API_FEE),
              "event_time": m.get("gameStartTime"), "title": q, "flipped": 0}
         if kind == "astatc" and cfg["pm_props"]:  # ...-pts-jaybro-gte10  ("at least 10" == "> 9.5")
             p = re.match(r"([a-z0-9]+)-[a-z0-9]+-gte(\d+)$", rest)
@@ -371,7 +467,8 @@ def main():
     pm_all = pmus_markets(now, a.horizon_hours)
     rows = []
     for sp in sports:
-        rows += kalshi_rows(sp, ts) + pmus_rows(sp, ts, pm_all)
+        pm_rows = pmus_rows(sp, ts, pm_all)  # first: soccer matching needs the Polymarket US games
+        rows += kalshi_rows(sp, ts) + pm_rows
     cutoff = now + timedelta(hours=a.horizon_hours)
 
     def soon(r):

@@ -158,3 +158,10 @@ Rule: a pair is only "arbitrage" if every edge case above leaves you >= 0. Other
 - Sources: defirate.com, yogonet.com, cdcgaming.com (Ninth Circuit rehearing denial, Nov 2026); azmirror.com (25 Sep 2026);
   cnbc.com (7 Dec 2026); supremecourt.gov dockets 26-299, 26-338, 26-344; covers.com, defirate.com (CFTC rule, Dec 2026);
   yahoo.com, bettingnews.com (Polymarket Michigan).
+
+## 12. Polymarket US fees, re-read 2026-12-08 (docs.polymarket.us/fees)
+- App/web taker coefficient is tiered by 30-day volume: 0.11 below $10k (what market listings report since Nov 26), then 0.10, 0.09, 0.0695.
+- **API taker trades: flat 0.0695 at any volume.** The bot trades through the API, so the simulation now uses 0.0695 for
+  Polymarket US hedges (it was using 0.11, overstating costs by up to ~1c per contract at 50c).
+- Through Dec 31, 2026 there is also a 70% rebate on API taker fees. It is temporary, so it is NOT counted.
+- Resting (maker) fills on straights earn a tiered rebate of up to ~15% of the standard fee (relevant if we ever rest on Polymarket US).

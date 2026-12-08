@@ -289,8 +289,8 @@ def taker(rules, book, opps, ts, now, rej):
         if c < rules["per_hedge"]["min_contracts"]:
             rej.update(["too few contracts after caps"])
             continue
-        fees = fee(o["a_venue"], f(o.get("a_fee_coef")) or (0.07 if o["a_venue"] == "kalshi" else 0.095), pa, c) + \
-            fee(o["b_venue"], f(o.get("b_fee_coef")) or (0.07 if o["b_venue"] == "kalshi" else 0.095), pb, c)
+        fees = fee(o["a_venue"], f(o.get("a_fee_coef")) or (0.07 if o["a_venue"] == "kalshi" else 0.0695), pa, c) + \
+            fee(o["b_venue"], f(o.get("b_fee_coef")) or (0.07 if o["b_venue"] == "kalshi" else 0.0695), pb, c)
         net = 1 - pa - pb - fees / c
         if net * 100 > rules["per_hedge"].get("max_plausible_edge_cents", 15):
             rej.update(["edge too good to be real (bad quote?)"])
