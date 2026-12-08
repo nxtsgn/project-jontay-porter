@@ -1,33 +1,33 @@
 {
- "day": "2026-12-06",
+ "day": "2026-12-07",
  "utc_window": [
-  "2026-12-06T07:00:00Z",
-  "2026-12-07T07:00:00Z"
+  "2026-12-07T07:00:00Z",
+  "2026-12-08T07:00:00Z"
  ],
- "as_of": "2026-12-07T16:36:59Z",
+ "as_of": "2026-12-08T16:36:58Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 998,
-   "fills": 1,
+   "plans": 2400,
+   "fills": 0,
    "unhedged_fills": 0,
    "open_leftovers": 0,
-   "value_usd": 0.05
+   "value_usd": 0.0
   },
   "skipped_at_trader_size": {
-   "plans": 1672,
+   "plans": 4518,
    "fills": 0,
    "unhedged_fills": 0,
    "open_leftovers": 0,
    "value_usd": 0.0
   },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 0.24,
+  "full_size_all_plans_usd": 0.0,
   "skipping_saved_usd": -0.0,
   "by_kind": {
    "moneyline": {
-    "taken_usd": 0.05,
+    "taken_usd": 0.0,
     "skipped_usd": 0.0,
-    "fills": 1
+    "fills": 0
    },
    "prop": {
     "taken_usd": 0.0,
@@ -48,29 +48,29 @@
  },
  "ranking": {
   "used (the trader's actual picks)": {
-   "value_usd": 0.05,
-   "picks": 998,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2400,
+   "fills": 0
   },
   "biggest edge first": {
-   "value_usd": 0.05,
-   "picks": 1000,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2451,
+   "fills": 0
   },
   "edge per dollar tied up": {
-   "value_usd": 0.05,
-   "picks": 1099,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2512,
+   "fills": 0
   },
   "edge + learner score (the trader's formula)": {
-   "value_usd": 0.05,
-   "picks": 999,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2448,
+   "fills": 0
   },
   "perfect hindsight (ceiling)": {
-   "value_usd": 0.05,
-   "picks": 1000,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2451,
+   "fills": 0
   }
  },
  "hedger": {
@@ -88,7 +88,7 @@
  },
  "reconcile": {
   "both_saw": 0,
-  "sim_only": 1,
+  "sim_only": 0,
   "sim_only_within_90s_of_plan": 0,
   "hedger_only": 0,
   "hedger_only_late": 0,
@@ -97,48 +97,48 @@
   "examples": []
  },
  "gaps": {
-  "gaps": 1,
+  "gaps": 0,
   "too_good_to_be_real": 0,
-  "median_seconds": 999,
-  "lasted_30s_plus": 1,
+  "median_seconds": null,
+  "lasted_30s_plus": 0,
   "catchable": 0,
   "catchable_value_usd": 0
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-12-06T07:00:00Z",
-  "groups": 139,
-  "predicted_c_per_contract": -0.008,
+  "model_trained_on_outcomes_before": "2026-12-07T07:00:00Z",
+  "groups": 141,
+  "predicted_c_per_contract": -0.007,
   "actual_c_per_contract": 0.0,
-  "rank_correlation": -0.03,
+  "rank_correlation": null,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.052,
-    "actual_c": 0.001,
-    "plans": 534,
-    "fills": 1
+    "predicted_c": -0.023,
+    "actual_c": 0.0,
+    "plans": 1383,
+    "fills": 0
+   },
+   {
+    "predicted_c": -0.004,
+    "actual_c": 0.0,
+    "plans": 1384,
+    "fills": 0
+   },
+   {
+    "predicted_c": -0.004,
+    "actual_c": 0.0,
+    "plans": 1383,
+    "fills": 0
    },
    {
     "predicted_c": -0.003,
     "actual_c": 0.0,
-    "plans": 534,
+    "plans": 1384,
     "fills": 0
    },
    {
-    "predicted_c": -0.001,
+    "predicted_c": 0.001,
     "actual_c": 0.0,
-    "plans": 534,
-    "fills": 0
-   },
-   {
-    "predicted_c": -0.0,
-    "actual_c": 0.0,
-    "plans": 534,
-    "fills": 0
-   },
-   {
-    "predicted_c": 0.017,
-    "actual_c": 0.0,
-    "plans": 534,
+    "plans": 1384,
     "fills": 0
    }
   ],
@@ -146,25 +146,6 @@
   "skip_groups_actual_usd": 0
  },
  "orders_pulled_hedge_moved": 0,
- "notable_fills": [
-  {
-   "player_or_game": "Wake Forest vs Auburn",
-   "market": "margin",
-   "sport": "wcbb",
-   "taken": true,
-   "status": "hedged",
-   "contracts": 14.0,
-   "value_usd": 0.05
-  },
-  {
-   "player_or_game": "Wake Forest vs Auburn",
-   "market": "margin",
-   "sport": "wcbb",
-   "taken": true,
-   "status": "hedged",
-   "contracts": 14.0,
-   "value_usd": 0.05
-  }
- ],
+ "notable_fills": [],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
 }
