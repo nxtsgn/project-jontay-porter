@@ -24,7 +24,7 @@
 
   "per_hedge": {
     "max_cost_per_leg": 10.0,
-    "max_contracts": 25,
+    "max_contracts": 50,
     "min_contracts": 3,
     "min_net_edge_taker_cents": 1.0,
     "min_net_edge_maker_cents": 2.0,
@@ -32,17 +32,18 @@
     "max_plausible_edge_cents": 15.0,
     "cancel_if_hedge_moves": true,
     "cancel_below_edge_cents": 0.0,
-    "min_hedge_depth_multiple": 2.0,
+    "min_hedge_depth_multiple": 1.5,
     "_unhedged_note": "fixes for one-sided fills (2026-11-16): pull the resting Kalshi order as soon as the Polymarket US hedge price makes the trade lose money (edge below cancel_below_edge_cents after fees); only order up to 1/min_hedge_depth_multiple of the contracts Polymarket US has at a profitable price",
     "_plausible_note": "a 'profit' bigger than this is almost always a bad or stale quote, or a glitched market, and exchanges usually cancel trades at obviously wrong prices. The bot skips these and never counts them as profit (2026-11-12: Polymarket US showed Virginia at 3c vs ~69c on Kalshi)"
   },
 
   "portfolio": {
-    "max_open_hedges": 6,
+    "_2026_12_08_note": "loosened for practice (user approved 2026-12-08): open hedges 6->12, prop hedges 2->4, max contracts 25->50, hedge depth multiple 2->1.5 (order up to 2/3 of the profitable hedge depth). Dollar caps, unhedged limits and loss limits unchanged",
+    "max_open_hedges": 12,
     "max_open_per_game": 2,
     "max_unhedged_exposure": 5.0,
     "max_unhedged_minutes": 2,
-    "max_prop_hedges_open": 2,
+    "max_prop_hedges_open": 4,
     "max_cost_per_prop_leg": 5.0
   },
 
@@ -54,7 +55,7 @@
 
   "allowed": {
     "strategies": ["taker_arb", "kalshi_maker_pmus_hedge"],
-    "sports": ["nba", "nfl", "cfb", "cbb", "wcbb"],
+    "sports": ["nba", "nfl", "nhl", "cfb", "cbb", "wcbb"],
     "market_types": ["moneyline", "spread", "total", "prop"],
     "enter_only_if_game_starts_within_hours": 48,
     "stop_new_entries_minutes_before_start": 10,

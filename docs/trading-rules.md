@@ -18,7 +18,7 @@ proposal. Change any of them.
   - Profit percentages, the number of open positions and the time limits don't change.
 
 ## Each trade
-- **Max $10 per leg** (one side of a hedge on one venue), and at most 25 contracts.
+- **Max $10 per leg** (one side of a hedge on one venue), and at most 50 contracts (25 until Dec 8).
 - **At least 3 contracts**, or the fees and effort aren't worth it.
 - **Minimum profit after fees:**
   - Taker-taker hedges (both sides bought immediately): **1¢ per contract**.
@@ -33,16 +33,16 @@ proposal. Change any of them.
 - **Pull the order if the hedge moves.** While a Kalshi order waits, the bot watches the Polymarket US price it would hedge
   at. As soon as that price makes the trade lose money after fees, the Kalshi order is cancelled, so it can't fill into a
   one-sided bet. The next run places a fresh order at the new prices if there's still a profit.
-- **Only order half of what's there to hedge.** An order is only as big as half the contracts Polymarket US has at a
-  profitable price (2× depth), so a fill can still be hedged if other traders take some of the book first.
+- **Only order two-thirds of what's there to hedge.** An order is only as big as two-thirds of the contracts Polymarket US has at a
+  profitable price (1.5× depth; was half, 2×, until Dec 8), so a fill can still be hedged if other traders take some of the book first.
   (Both added Nov 16 after one-sided fills like Rashee Rice receptions, 87 contracts, and Kansas–West Virginia.)
 
 ## Across all trades
-- At most **6 hedges open** at once, and at most **2 on the same game**.
+- At most **12 hedges open** at once (6 until Dec 8), and at most **2 on the same game**.
 - **Unhedged exposure** (a leg that filled but isn't hedged yet) is capped at **$5 total**, and no leg stays unhedged longer
   than **2 minutes**.
 - **Player props are riskier.** If a player is active but never plays, the two venues may settle differently. So: at most
-  **2 prop hedges open**, **$5 per leg**.
+  **4 prop hedges open** (2 until Dec 8), **$5 per leg**.
 
 ## Stop rules
 - **Lose $5 in a day:** no new trades until the next day.
@@ -59,7 +59,7 @@ proposal. Change any of them.
 
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.
-- **Sports:** NBA, NFL, college football (P4 + Notre Dame), men's and women's college basketball (your conference list).
+- **Sports:** NBA, NFL, NHL (added Dec 8), college football (P4 + Notre Dame), men's and women's college basketball (your conference list).
 - **Markets:** moneylines, spreads, totals, player props (with the prop caps above).
 - **Timing:** only games starting within the next 48 hours. No new trades in the last 10 minutes before tip-off/kickoff, and
   **no in-game trading.**

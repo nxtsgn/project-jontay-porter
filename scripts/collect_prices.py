@@ -59,6 +59,12 @@ SPORTS = {
                        "KXNFLPASSATT": "pass_att"},
                 pm_props={"pyd": "pass_yds", "ryd": "rush_yds", "recyd": "rec_yds", "rec": "receptions",
                           "td": "touchdowns", "ptd": "pass_tds", "patt": "pass_att"}),
+    # NHL (added 2026-12-08). Settlement checked on both venues: OT counts, a shootout counts as one goal for the
+    # winner (totals and spreads), postponed > 48 h settles to fair price, props of an active player who never plays
+    # settle to the last fair price. No ties, so the moneyline maps to margin > 0 like the other sports.
+    "nhl": dict(college=False, pm="nhl", game="KXNHLGAME", spread="KXNHLSPREAD", total="KXNHLTOTAL",
+                props={"KXNHLGOAL": "goals", "KXNHLPTS": "points", "KXNHLAST": "assists"},
+                pm_props={"goals": "goals", "pts": "points", "ast": "assists"}),
     "cfb": dict(college=True, conf=T.FOOTBALL_SET, pm="cfb", game="KXNCAAFGAME", spread="KXNCAAFSPREAD",
                 total="KXNCAAFTOTAL", props={}, pm_props={}),
     "cbb": dict(college=True, conf=T.MENS_BASKETBALL_SET, pm="cbb", game="KXNCAAMBGAME", spread="KXNCAAMBSPREAD",
@@ -68,7 +74,8 @@ SPORTS = {
 }
 # Pro team codes normalized to Kalshi's (lowercase). Extend if the summary reports games on only one venue.
 PRO_ALIAS = {"nba": {"ny": "nyk", "sa": "sas", "gs": "gsw", "no": "nop", "pho": "phx", "bk": "bkn", "uth": "uta", "wsh": "was"},
-             "nfl": {"jax": "jac", "lar": "la", "wsh": "was", "lvr": "lv"}}
+             "nfl": {"jax": "jac", "lar": "la", "wsh": "was", "lvr": "lv"},
+             "nhl": {"mon": "mtl", "nas": "nsh", "veg": "vgk", "was": "wsh"}}
 
 FIELDS = ["ts_utc", "venue", "sport", "market_id", "game_date", "teams", "market_type", "player", "line",
           "yes_bid", "yes_ask", "no_bid", "no_ask", "volume", "fee_coef", "event_time", "title", "flipped"]
