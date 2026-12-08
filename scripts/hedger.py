@@ -57,8 +57,28 @@ def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def git(*args, cwd=ROOT):
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=120)
+def git(*args, cwd=ROOT, timeout=120):
+    """Run git; a timeout returns code 124 instead of crashing the hedger (a crash mid-git leaves a stale lock)."""
+    try:
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"WARN git {args[0]} timed out after {timeout}s", file=sys.stderr)
+        return subprocess.CompletedProcess(["git", *args], 124, "", "timeout")
+
+
+STALE_LOCK_S = 600
+
+
+def clear_stale_locks(repo=ROOT):
+    """Remove git lock files older than 10 min. The hedger is the only git user here and runs git one call at a
+    time, so an old lock is always left over from a killed call. 2026-12-05: a `git prune` timeout crashed the
+    hedger mid-fetch, the leftover .git/shallow.lock failed every fetch for 3.5 days, and nobody noticed."""
+    gitdir = Path(repo) / ".git"
+    for name in ("shallow.lock", "index.lock", "packed-refs.lock", "HEAD.lock"):
+        f = gitdir / name
+        if f.exists() and time.time() - f.stat().st_mtime > STALE_LOCK_S:
+            f.unlink(missing_ok=True)
+            print(f"WARN removed stale {f}", file=sys.stderr)
 
 
 def branch_csv(path):
@@ -110,7 +130,9 @@ class Hedger:
         if git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin",
                "+price-data:refs/remotes/origin/price-data").returncode != 0:
             print("WARN fetch failed; keeping current orders", file=sys.stderr)
+            clear_stale_locks()
             return
+        self.last_sync_ok = now_iso()
         plans = branch_csv("data/paper/maker_plans.csv")
         if not plans:
             return
@@ -271,7 +293,10 @@ class Hedger:
     # ------------------------------------------------------------------ housekeeping
     def push(self):
         d = self.data_dir
-        logs = [n for n in ("fast_hedges.csv", "gap_episodes.csv") if (d / n).exists()]
+        # heartbeat: the post-mortem flags the hedger as blind when this goes stale
+        (d / "status.json").write_text(json.dumps({"last_sync_ok": getattr(self, "last_sync_ok", None),
+                                                   "pushed_at": now_iso()}) + "\n")
+        logs = [n for n in ("fast_hedges.csv", "gap_episodes.csv", "status.json") if (d / n).exists()]
         if not (d / ".git").exists() or not logs:
             return
         git("add", *logs, cwd=d)
@@ -287,8 +312,18 @@ def code_changed():
     before = git("rev-parse", "HEAD").stdout.strip()
     if git("fetch", "-q", "--depth", "1", "origin", "+main:refs/remotes/origin/main").returncode == 0:
         git("reset", "-q", "--hard", "origin/main")  # shallow clone: a pull can't fast-forward, so jump to main
-    git("prune", "--expire=2.hours.ago")  # objects from older syncs are unreachable once the shallow refs move on
+    maintain()
     return git("rev-parse", "HEAD").stdout.strip() != before
+
+
+def maintain(max_packs=20):
+    """Each 20 s fetch adds a pack and gc.auto is off, so packs pile up (43,935 by 2026-12-08) until even `git prune`
+    takes minutes. Fold them into one pack when there are more than a few, then drop objects older syncs left."""
+    out = git("count-objects", "-v").stdout
+    packs = next((int(l.split()[1]) for l in out.splitlines() if l.startswith("packs:")), 0)
+    if packs > max_packs:
+        git("repack", "-a", "-d", "-q", timeout=1800)
+    git("prune", "--expire=2.hours.ago", timeout=900)  # objects from older syncs are unreachable once refs move on
 
 
 def main():

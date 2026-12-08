@@ -71,6 +71,29 @@ def hedger_csv(name, hedger_dir=None):
     return list(csv.DictReader(io.StringIO(r.stdout))) if r.returncode == 0 else []
 
 
+def hedger_status(hedger_dir=None):
+    """The hedger's heartbeat (status.json on hedger-data): when it last fetched the trader's orders."""
+    if hedger_dir:
+        p = Path(hedger_dir) / "status.json"
+        text = p.read_text() if p.exists() else ""
+    else:
+        r = subprocess.run(["git", "show", "origin/hedger-data:status.json"], cwd=ROOT, capture_output=True, text=True)
+        text = r.stdout if r.returncode == 0 else ""
+    try:
+        return json.loads(text) if text.strip() else {}
+    except ValueError:
+        return {}
+
+
+def hedger_health(status, now):
+    """Hours since the hedger last fetched orders. Over 1 h it is blind: no hedger fills means nothing, not no fills."""
+    last = status.get("last_sync_ok")
+    if not last:
+        return {"last_sync_ok": None, "hours_since_sync": None, "blind": True}
+    hours = (now - datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() / 3600
+    return {"last_sync_ok": last, "hours_since_sync": round(hours, 1), "blind": hours > 1}
+
+
 def day_bounds(day):
     start = datetime.fromisoformat(day).replace(tzinfo=AZ).astimezone(timezone.utc)
     end = start + timedelta(days=1)
@@ -110,6 +133,7 @@ class Data:
         self.reconciled = read_csv(paper / "hedge_reconciled.csv")
         self.fast = hedger_csv("fast_hedges.csv", hedger_dir)
         self.gaps = hedger_csv("gap_episodes.csv", hedger_dir)
+        self.status = hedger_status(hedger_dir)
 
     def days(self):
         return sorted({datetime.fromisoformat(o["placed_ts"][:19]).replace(tzinfo=timezone.utc).astimezone(AZ)
@@ -280,7 +304,7 @@ def metrics(day, data):
                  "examples": [{"player": x["player"] or x["rest_id"], "sim": x["old_status"], "hedger": x["new_status"],
                                "usd": [f(x["old_locked_pnl"]), f(x["new_locked_pnl"])]} for x in rec
                               if x["old_status"] != x["new_status"]][:5]}
-    hedger = {"fills_seen": len(fast), "picked_by_trader": sum(h.get("chosen") == "1" for h in fast),
+    hedger = {"health_now": hedger_health(data.status, datetime.now(timezone.utc)), "fills_seen": len(fast), "picked_by_trader": sum(h.get("chosen") == "1" for h in fast),
               "median_seconds_fill_to_hedge": timed[len(timed) // 2] if timed else None,
               "late_fills_excluded_from_speed": sum(h.get("late") == "1" for h in fast),
               "fully_hedged_share": round(sum(h["status"] == "hedged" for h in fast) / len(fast), 2) if fast else None,
