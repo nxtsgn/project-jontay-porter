@@ -1,0 +1,15 @@
+[Unit]
+Description=Project Jontay Porter reverse-direction watcher (practice mode, sends no orders)
+After=network-online.target jontay-hedger.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/project-jontay-porter
+ExecStart=/usr/bin/python3 /home/ubuntu/project-jontay-porter/scripts/reverse_sim.py --data-dir /home/ubuntu/hedger-data
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

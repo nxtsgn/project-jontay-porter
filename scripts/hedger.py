@@ -296,7 +296,7 @@ class Hedger:
         # heartbeat: the post-mortem flags the hedger as blind when this goes stale
         (d / "status.json").write_text(json.dumps({"last_sync_ok": getattr(self, "last_sync_ok", None),
                                                    "pushed_at": now_iso()}) + "\n")
-        logs = [n for n in ("fast_hedges.csv", "gap_episodes.csv", "status.json") if (d / n).exists()]
+        logs = [n for n in ("fast_hedges.csv", "gap_episodes.csv", "reverse_hedges.csv", "status.json") if (d / n).exists()]
         if not (d / ".git").exists() or not logs:
             return
         git("add", *logs, cwd=d)

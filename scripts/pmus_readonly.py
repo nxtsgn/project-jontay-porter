@@ -42,17 +42,21 @@ def load_creds():
     return kid.strip(), sec.strip()
 
 
-def get(path, query=""):
-    """Signed GET. The signature covers timestamp + method + path (no query)."""
+def auth_headers(path):
+    """Signed headers for a GET (or WebSocket handshake) on path: Ed25519 over timestamp + "GET" + path."""
     kid, sec = load_creds()
     key = ed25519.Ed25519PrivateKey.from_private_bytes(base64.b64decode(sec)[:32])
     ts = str(int(time.time() * 1000))
     sig = base64.b64encode(key.sign(f"{ts}GET{path}".encode())).decode()
+    return {"X-PM-Access-Key": kid, "X-PM-Timestamp": ts, "X-PM-Signature": sig}
+
+
+def get(path, query=""):
+    """Signed GET. The signature covers timestamp + method + path (no query)."""
     req = urllib.request.Request(
         BASE + path + (("?" + query) if query else ""),
         method="GET",
-        headers={"X-PM-Access-Key": kid, "X-PM-Timestamp": ts,
-                 "X-PM-Signature": sig, "Accept": "application/json"},
+        headers={**auth_headers(path), "Accept": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
