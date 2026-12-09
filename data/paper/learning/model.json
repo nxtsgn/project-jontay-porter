@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-09T04:58:24Z",
+ "updated": "2026-12-09T05:00:34Z",
  "min_samples": 30,
  "groups": {
   "maker": {
@@ -12,7 +12,7 @@
    "action": "normal"
   },
   "taker": {
-   "n": 463539,
+   "n": 463551,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -0.0,
@@ -57,7 +57,7 @@
    "action": "normal"
   },
   "taker|prop": {
-   "n": 289769,
+   "n": 289770,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -66,7 +66,7 @@
    "action": "normal"
   },
   "taker|moneyline": {
-   "n": 54647,
+   "n": 54655,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -75,7 +75,7 @@
    "action": "normal"
   },
   "taker|spread": {
-   "n": 100011,
+   "n": 100012,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -84,7 +84,7 @@
    "action": "normal"
   },
   "taker|total": {
-   "n": 19112,
+   "n": 19114,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -246,7 +246,7 @@
    "action": "normal"
   },
   "taker|prop|nfl": {
-   "n": 88004,
+   "n": 88005,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -255,7 +255,7 @@
    "action": "normal"
   },
   "taker|moneyline|cbb": {
-   "n": 18927,
+   "n": 18929,
    "hit_rate": 0.0001,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -273,7 +273,7 @@
    "action": "normal"
   },
   "taker|moneyline|wcbb": {
-   "n": 28800,
+   "n": 28806,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -408,12 +408,12 @@
    "action": "normal"
   },
   "taker|total|ucl": {
-   "n": 164,
+   "n": 166,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
-   "low": -0.005,
-   "high": 0.005,
+   "low": -0.00497,
+   "high": 0.00497,
    "action": "normal"
   },
   "taker|moneyline|nhl": {
@@ -435,12 +435,12 @@
    "action": "normal"
   },
   "taker|spread|ucl": {
-   "n": 22,
+   "n": 23,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
-   "low": -0.01366,
-   "high": 0.01366,
+   "low": -0.01336,
+   "high": 0.01336,
    "action": "normal"
   },
   "maker|prop|nba|50-80c|3-12h": {
@@ -1596,7 +1596,7 @@
    "action": "normal"
   },
   "taker|prop|nfl|<20c|>12h": {
-   "n": 59499,
+   "n": 59500,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -0.0,
@@ -1632,7 +1632,7 @@
    "action": "normal"
   },
   "taker|moneyline|cbb|>80c|>12h": {
-   "n": 12525,
+   "n": 12527,
    "hit_rate": 0.0001,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -1e-05,
@@ -1731,7 +1731,7 @@
    "action": "normal"
   },
   "taker|moneyline|wcbb|>80c|>12h": {
-   "n": 17246,
+   "n": 17252,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -1e-05,
@@ -2847,12 +2847,12 @@
    "action": "normal"
   },
   "taker|total|ucl|>80c|>12h": {
-   "n": 164,
+   "n": 165,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -0.00054,
-   "low": -0.00555,
-   "high": 0.00446,
+   "low": -0.00553,
+   "high": 0.00445,
    "action": "normal"
   },
   "taker|moneyline|nhl|20-50c|<3h": {
@@ -2919,12 +2919,21 @@
    "action": "normal"
   },
   "taker|spread|ucl|<20c|>12h": {
-   "n": 22,
+   "n": 23,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00238,
-   "low": -0.01604,
-   "high": 0.01128,
+   "value_per_contract": -0.00233,
+   "low": -0.01569,
+   "high": 0.01104,
+   "action": "normal"
+  },
+  "taker|total|ucl|<20c|>12h": {
+   "n": 1,
+   "hit_rate": 0.0,
+   "raw_value_per_contract": 0.0,
+   "value_per_contract": -0.00476,
+   "low": -0.06884,
+   "high": 0.05932,
    "action": "normal"
   }
  }
