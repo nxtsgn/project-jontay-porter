@@ -1,27 +1,27 @@
 {
- "day": "2026-12-07",
+ "day": "2026-12-08",
  "utc_window": [
-  "2026-12-07T07:00:00Z",
-  "2026-12-08T07:00:00Z"
+  "2026-12-08T07:00:00Z",
+  "2026-12-09T07:00:00Z"
  ],
- "as_of": "2026-12-08T16:36:58Z",
+ "as_of": "2026-12-09T16:36:59Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 2400,
+   "plans": 1257,
    "fills": 0,
    "unhedged_fills": 0,
    "open_leftovers": 0,
    "value_usd": 0.0
   },
   "skipped_at_trader_size": {
-   "plans": 4518,
-   "fills": 0,
+   "plans": 1126,
+   "fills": 1,
    "unhedged_fills": 0,
    "open_leftovers": 0,
    "value_usd": 0.0
   },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 0.0,
+  "full_size_all_plans_usd": 0.01,
   "skipping_saved_usd": -0.0,
   "by_kind": {
    "moneyline": {
@@ -32,7 +32,7 @@
    "prop": {
     "taken_usd": 0.0,
     "skipped_usd": 0.0,
-    "fills": 0
+    "fills": 1
    },
    "spread": {
     "taken_usd": 0.0,
@@ -49,31 +49,36 @@
  "ranking": {
   "used (the trader's actual picks)": {
    "value_usd": 0.0,
-   "picks": 2400,
+   "picks": 1257,
    "fills": 0
   },
   "biggest edge first": {
    "value_usd": 0.0,
-   "picks": 2451,
+   "picks": 1287,
    "fills": 0
   },
   "edge per dollar tied up": {
    "value_usd": 0.0,
-   "picks": 2512,
+   "picks": 1286,
    "fills": 0
   },
   "edge + learner score (the trader's formula)": {
    "value_usd": 0.0,
-   "picks": 2448,
+   "picks": 1287,
    "fills": 0
   },
   "perfect hindsight (ceiling)": {
    "value_usd": 0.0,
-   "picks": 2451,
+   "picks": 1287,
    "fills": 0
   }
  },
  "hedger": {
+  "health_now": {
+   "last_sync_ok": "2026-12-09T16:28:22Z",
+   "hours_since_sync": 0.1,
+   "blind": false
+  },
   "fills_seen": 0,
   "picked_by_trader": 0,
   "median_seconds_fill_to_hedge": null,
@@ -88,8 +93,8 @@
  },
  "reconcile": {
   "both_saw": 0,
-  "sim_only": 0,
-  "sim_only_within_90s_of_plan": 0,
+  "sim_only": 1,
+  "sim_only_within_90s_of_plan": 1,
   "hedger_only": 0,
   "hedger_only_late": 0,
   "status_changed_by_hedger": 0,
@@ -97,55 +102,74 @@
   "examples": []
  },
  "gaps": {
-  "gaps": 0,
+  "gaps": 72,
   "too_good_to_be_real": 0,
-  "median_seconds": null,
-  "lasted_30s_plus": 0,
+  "median_seconds": 61,
+  "lasted_30s_plus": 42,
   "catchable": 0,
   "catchable_value_usd": 0
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-12-07T07:00:00Z",
+  "model_trained_on_outcomes_before": "2026-12-08T07:00:00Z",
   "groups": 141,
-  "predicted_c_per_contract": -0.007,
+  "predicted_c_per_contract": -0.004,
   "actual_c_per_contract": 0.0,
-  "rank_correlation": null,
+  "rank_correlation": 0.027,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.023,
+    "predicted_c": -0.015,
     "actual_c": 0.0,
-    "plans": 1383,
+    "plans": 476,
     "fills": 0
    },
    {
     "predicted_c": -0.004,
     "actual_c": 0.0,
-    "plans": 1384,
+    "plans": 477,
     "fills": 0
    },
    {
-    "predicted_c": -0.004,
+    "predicted_c": -0.002,
     "actual_c": 0.0,
-    "plans": 1383,
+    "plans": 476,
     "fills": 0
    },
    {
-    "predicted_c": -0.003,
+    "predicted_c": -0.002,
     "actual_c": 0.0,
-    "plans": 1384,
+    "plans": 477,
     "fills": 0
    },
    {
-    "predicted_c": 0.001,
+    "predicted_c": 0.003,
     "actual_c": 0.0,
-    "plans": 1384,
-    "fills": 0
+    "plans": 477,
+    "fills": 1
    }
   ],
   "plans_in_skip_groups": 0,
   "skip_groups_actual_usd": 0
  },
  "orders_pulled_hedge_moved": 0,
- "notable_fills": [],
+ "notable_fills": [
+  {
+   "player_or_game": "Dylan Harper",
+   "market": "steals",
+   "sport": "nba",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 5,
+   "value_usd": 0.0
+  },
+  {
+   "player_or_game": "Dylan Harper",
+   "market": "steals",
+   "sport": "nba",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 5,
+   "value_usd": 0.0
+  }
+ ],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
 }
