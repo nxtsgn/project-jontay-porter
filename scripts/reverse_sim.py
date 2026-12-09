@@ -141,6 +141,7 @@ def step(rows, ts):
     """Called by collect_prices.py once per run: replace the reverse plans."""
     new = plan_reverse(rows, ts)
     _write(REV_PLANS, REV_PLAN_FIELDS, new, "w")
+    _write(PAPER / "reverse_runs.csv", ["ts_utc", "plans"], [dict(ts_utc=ts, plans=len(new))], "a")
     print(f"reverse test: {len(new)} plans resting on Polymarket US")
     return new
 
@@ -206,8 +207,15 @@ class Watcher:
                 order_qty=float(p["contracts"]), hedge_fee_coef=float(p["hedge_fee_coef"]),
                 hedge_limit=round(min(0.99, float(p["hedge_px_at_plan"]) + slip), 4))
         self.run_ts = ts
-        if self.ws:
-            self.subscribe()
+        # Polymarket US caps subscriptions per connection (~15; "max subscriptions per connection reached" on 2026-12-09),
+        # so instead of adding a subscription per run, open a fresh socket with just the markets still watched.
+        if self.ws and {o["rest_id"] for o in self.orders.values()} - self.subscribed:
+            self.prune(time.time())
+            try:
+                self.connect()
+            except Exception as e:  # noqa: BLE001  (the run loop retries)
+                print(f"WARN reconnect: {e}", file=sys.stderr)
+                self.ws = None
         print(f"{now_iso()} watching {len(plans)} reverse plans from run {ts}")
 
     def prune(self, t):

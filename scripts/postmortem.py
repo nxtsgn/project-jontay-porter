@@ -13,6 +13,8 @@ plan from maker_plans.csv), whether the practice trader picked it or not:
   ranking     each run re-picked under the Kalshi budget by alternative orderings: biggest edge, edge per dollar tied
               up, edge + learner score (the formula the trader uses), and a perfect-hindsight ceiling
   hedger      the Oracle server's seconds-fast hedges (hedger-data branch, fast_hedges.csv) vs the 5-minute simulation
+  reverse     the reverse direction (rest on Polymarket US, hedge on Kalshi; reverse_hedges.csv on hedger-data):
+              fills, locked $, unhedged contracts counted as lost
   gaps        instant-hedge gaps timed by the server (gap_episodes.csv): how long, how many catchable
   learner     calibration: the model refitted on outcomes resolved BEFORE the day (no peeking) predicts each plan's
               value per contract; compared with what happened
@@ -133,6 +135,8 @@ class Data:
         self.reconciled = read_csv(paper / "hedge_reconciled.csv")
         self.fast = hedger_csv("fast_hedges.csv", hedger_dir)
         self.gaps = hedger_csv("gap_episodes.csv", hedger_dir)
+        self.reverse = hedger_csv("reverse_hedges.csv", hedger_dir)  # rest on Polymarket US, hedge on Kalshi (since 2026-12-09)
+        self.reverse_runs = read_csv(paper / "reverse_runs.csv")
         self.status = hedger_status(hedger_dir)
 
     def days(self):
@@ -315,6 +319,10 @@ def metrics(day, data):
                                         "sim_hedged_share": round(sum(f(o["hedged_qty"]) for _, o in pairs) /
                                                                   max(sum(f(o["filled"]) for _, o in pairs), 1e-9), 2) if pairs else None}}
 
+    rev = reverse_metrics([r for r in data.reverse if in_day(r.get("fill_ts"), b)],
+                          [r for r in data.reverse_runs if in_day(r.get("ts_utc"), b)])
+    rev["since_start"] = reverse_metrics(data.reverse, data.reverse_runs, brief=True)
+
     gaps = [g for g in data.gaps if in_day(g.get("open_ts"), b)]
     real = [g for g in gaps if g.get("plausible") == "1"]
     secs = sorted(int(f(g["seconds_open"])) for g in real)
@@ -345,11 +353,31 @@ def metrics(day, data):
                 "sport": r["o"]["sport"], "taken": bool(r["chosen"]), "status": r["o"]["hedge_status"],
                 "contracts": round(r["size"], 2), "value_usd": round(r["v_size"], 2)} for r in fills[:3] + fills[-3:]]
     return {"day": day, "utc_window": [b[0] + "Z", b[1] + "Z"], "as_of": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "take_vs_skip": take_skip, "ranking": rank, "hedger": hedger, "reconcile": reconcile, "gaps": gap, "learner": cal,
+            "take_vs_skip": take_skip, "ranking": rank, "hedger": hedger, "reverse": rev, "reconcile": reconcile, "gaps": gap, "learner": cal,
             "orders_pulled_hedge_moved": sum(in_day(c.get("resolved_ts"), b) for c in data.cancels),
             "notable_fills": notable,
             "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total "
                           "losses; skipped plans valued at the size the trader would have used"}
+
+
+def reverse_metrics(fills, runs, brief=False):
+    """Reverse direction (resting on Polymarket US, hedged on Kalshi by the server's watcher). Conservative: contracts
+    left unhedged count as a total loss of what they cost (they would be one-sided bets until settlement)."""
+    locked = sum(f(r["locked_pnl"]) for r in fills)
+    open_loss = sum(f(r["unhedged_qty"]) * f(r["rest_px"]) for r in fills)
+    out = {"plans": sum(int(f(r["plans"])) for r in runs), "fills": len(fills),
+           "contracts_filled": round(sum(f(r["fill_qty"]) for r in fills), 2),
+           "locked_usd": round(locked, 2), "unhedged_contracts": round(sum(f(r["unhedged_qty"]) for r in fills), 2),
+           "unhedged_worst_case_usd": round(-open_loss, 2), "conservative_usd": round(locked - open_loss, 2)}
+    if brief:
+        return out
+    secs = sorted(int(f(r["seconds_fill_to_hedge"])) for r in fills)
+    out.update({k: sum(r["status"] == k for r in fills) for k in ("hedged", "PARTIAL", "UNHEDGED")})
+    out.update(median_seconds_fill_to_hedge=secs[len(secs) // 2] if secs else None,
+               by_sport=dict(Counter(r["sport"] for r in fills)),
+               accounting="Polymarket US maker rebate not counted; Kalshi taker fee rounded up per order; unhedged "
+                          "contracts counted as lost")
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ journal
@@ -379,6 +407,7 @@ def headline(m):
             "both_saw": m.get("reconcile", {}).get("both_saw"), "sim_only": m.get("reconcile", {}).get("sim_only"),
             "hedger_only": m.get("reconcile", {}).get("hedger_only"),
             "reconcile_status_changes": m.get("reconcile", {}).get("status_changed_by_hedger"),
+            "reverse_fills": m.get("reverse", {}).get("fills"), "reverse_usd": m.get("reverse", {}).get("conservative_usd"),
             "catchable_gaps": m["gaps"]["catchable"], "catchable_gaps_usd": m["gaps"]["catchable_value_usd"],
             "learner_predicted_c": m["learner"].get("predicted_c_per_contract"),
             "learner_actual_c": m["learner"].get("actual_c_per_contract"),
