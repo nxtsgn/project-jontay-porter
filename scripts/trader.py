@@ -96,21 +96,53 @@ def own_edge(o):
     return f(o.get("edge_at_plan")) or f(o.get("net_per_contract")) or 0.0
 
 
-def ranked(rules, cands, groups_fn, rej):
+FILL_RATE_LAG = timedelta(days=1)  # only outcomes this old count, so a run never sees its own or very recent results
+FILL_RATE_PRIOR_N, FILL_RATE_PRIOR = 200, 0.001  # a kind of order starts as if 200 past orders filled 0.1% of the time
+
+
+def fill_group(o):
+    """Kind of resting order for fill rates: sport, market kind, Kalshi price band."""
+    p = f(o.get("rest_px")) or 0.0
+    band = "<20" if p < .2 else "20-50" if p < .5 else "50-80" if p < .8 else "80+"
+    return (o.get("sport", ""), market_kind(o["market_type"], f(o.get("rest_line")), f(o.get("hedge_line"))), band)
+
+
+def fill_rates(outcomes, now):
+    """{group: (orders, fills)} from resting-order outcomes placed more than FILL_RATE_LAG ago."""
+    cut = (now - FILL_RATE_LAG).strftime("%Y-%m-%dT%H:%M:%S")
+    out = {}
+    for o in outcomes:
+        if o.get("placed_ts", "9")[:19] >= cut:
+            continue
+        g = out.setdefault(fill_group(o), [0, 0])
+        g[0] += 1
+        g[1] += (f(o.get("filled")) or 0) > 0
+    return out
+
+
+def fill_chance(rates, o):
+    n, k = (rates or {}).get(fill_group(o), (0, 0))
+    return (k + FILL_RATE_PRIOR * FILL_RATE_PRIOR_N) / (n + FILL_RATE_PRIOR_N)
+
+
+def ranked(rules, cands, groups_fn, rej, rates=None):
     """Order in which candidates get capital: biggest own edge first, tilted by what the learner has seen for that kind
     of trade (its conservative per-contract value). Learning can also drop groups it is confident lose money; it can
     never loosen a rule. (Until 2026-11-13 the order used the learner's score alone, which let thin-edge props use up
     the Kalshi capital before 5-9c spreads and totals were considered.)"""
     lr = rules.get("learning") or {}
+    # resting orders only (rates given): weight by how often that kind of order has filled, so capital doesn't sit in
+    # orders that almost never fill (Dec 2026: NBA totals took ~40% of orders and filled 0 times). Re-orders only.
+    tilt = (lambda o: fill_chance(rates, o)) if rates is not None and lr.get("fill_rate_tilt") else (lambda o: 1.0)
     if not lr.get("enabled"):
-        return sorted(cands, key=lambda o: -own_edge(o))
+        return sorted(cands, key=lambda o: -own_edge(o) * tilt(o))
     model, keep = learn.load(), []
     for o in cands:
         sc, action, _ = learn.score(model, groups_fn(o), lr.get("min_samples_to_skip", 30))
         if action == "skip":
             rej.update(["learned: this kind of trade loses money"])
             continue
-        keep.append((own_edge(o) + sc, o))
+        keep.append(((own_edge(o) + sc) * tilt(o), o))
     keep.sort(key=lambda t: -t[0])  # stable: ties keep the detector's order
     return [o for _, o in keep]
 
@@ -139,7 +171,7 @@ def _write(path, fields, rows, mode="a"):
         w.writerows(rows)
 
 
-def rules_pnl(now):
+def rules_pnl(now, outcomes=None):
     """Conservative practice P&L of what THIS trader chose (not every plan at full size): (settled_total, settled_today,
     open_risk). Resting orders: hedged contracts count once the game is over; unhedged ones count when they settle and,
     until then, as a total loss (open_risk). Instant hedges: graded ledger P&L. Same rules as the dashboard."""
@@ -153,7 +185,7 @@ def rules_pnl(now):
     bags = {(b["placed_ts"], b["rest_id"]): f(b["bag_pnl"]) for b in _read(MAKER_BAGS)}
     today = now.strftime("%Y-%m-%d")
     total = day = risk = 0.0
-    for o in _read(MAKER_OUTCOMES):
+    for o in (outcomes if outcomes is not None else _read(MAKER_OUTCOMES)):
         k = (o["placed_ts"], o["rest_id"], o["rest_norm_side"], o["hedge_id"])
         if k not in chosen or f(o["filled"]) <= 0:
             continue
@@ -310,10 +342,10 @@ def taker(rules, book, opps, ts, now, rej):
     return out
 
 
-def maker(rules, book, plans, ts, now, rej):
+def maker(rules, book, plans, ts, now, rej, rates=None):
     out = []
     expires = (now + timedelta(minutes=6)).timestamp()  # replaced next run, so never left stale on the book
-    for o in ranked(rules, plans, learn.maker_groups, rej):
+    for o in ranked(rules, plans, learn.maker_groups, rej, rates):
         kind = market_kind(o["market_type"], f(o["rest_line"]), f(o["hedge_line"]))
         key = f"M|{o['rest_id']}|{o['rest_norm_side']}|{o['hedge_id']}"
         if common_checks(rules, book, o, kind, now, rej) is not True:
@@ -377,7 +409,8 @@ def cycle(taker_opps, maker_plans, ts, rules=None):
     now = _ts(ts)
     mode = base["mode"] if live_allowed(base) is True else ("paper" if base["mode"] == "paper" else "dry_run")
     grade_ledger(now)
-    settled, settled_today, open_risk = rules_pnl(now)
+    outcomes = _read(MAKER_OUTCOMES)  # read once: P&L and fill rates
+    settled, settled_today, open_risk = rules_pnl(now, outcomes)
     start = base["bankroll"]["kalshi_start"] + base["bankroll"]["polymarket_us_start"]
     equity = start + settled - open_risk
     k = scale_for(base, equity)
@@ -396,7 +429,7 @@ def cycle(taker_opps, maker_plans, ts, rules=None):
     if status == "ok":
         t_acc = taker(rules, book, taker_opps or [], ts, now, rej)
         if "kalshi_maker_pmus_hedge" in rules["allowed"]["strategies"]:
-            m_acc = maker(rules, book, maker_plans or [], ts, now, rej)
+            m_acc = maker(rules, book, maker_plans or [], ts, now, rej, fill_rates(outcomes, now))
     orders = [dict(ts_utc=ts, mode=mode, strategy="taker" if a["key"][0] == "T" else "maker", hedge_key=a["key"], leg=leg,
                    venue=p["venue"], market_id=p["body"].get("ticker") or p["body"].get("marketSlug"), payload=json.dumps(p["body"]))
               for a in t_acc + m_acc for leg, p in a["legs"]]

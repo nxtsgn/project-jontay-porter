@@ -65,6 +65,8 @@
   "learning": {
     "enabled": true,
     "min_samples_to_skip": 30,
+    "fill_rate_tilt": true,
+    "_fill_rate_note": "resting orders are ranked by (edge + learned value) x how often that kind of order (sport, market type, price band) filled, counting only orders over a day old; a new kind starts as if 0.1% filled. Re-orders only, never loosens a rule. Added 2026-12-10 (strategy review: +$0.66 locked, +5 fills over 3 weeks in replay)",
     "_note": "the learner may only re-order which trades get capital first and skip kinds of trades that are confidently losing; it can never raise a limit or loosen a rule. Suggested rule changes go to `python scripts/learn.py` for you to approve"
   },
 

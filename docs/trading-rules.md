@@ -82,7 +82,9 @@ After every run the bot re-learns from every opportunity, including the ones it 
 
 It groups results by strategy, market type, sport, price range and time to start. It assumes a new group slightly loses money,
 and only trusts it as results build up. It may only:
-- **re-order** which trades get the limited capital first (best proven first), and
+- **re-order** which trades get the limited capital first (best proven first). Since Dec 10, resting orders are also
+  weighted by how often that kind of order (sport, market type, price range) has actually filled. Only results over a
+  day old count, so a big edge on orders that never fill no longer goes first, and
 - **skip** a kind of trade once it has 30+ results and is confidently losing.
 
 It can't raise a limit, loosen a rule, or turn anything on. The paper test keeps checking skipped kinds of trades, so
