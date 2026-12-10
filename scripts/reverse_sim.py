@@ -51,6 +51,7 @@ LOG_FIELDS = ["placed_ts", "sport", "market_type", "player", "event_time", "rest
               "seconds_fill_to_hedge", "fill_qty", "hedged_qty", "hedge_avg_px", "unhedged_qty", "kalshi_fee",
               "locked_pnl", "status"]
 TICK = 0.01
+MIN_HEDGE = 1.0  # contracts: smaller fills wait and are hedged together (see Watcher.on_trade)
 STOP_BEFORE_START_S = 10 * 60
 
 
@@ -219,6 +220,7 @@ class Watcher:
         print(f"{now_iso()} watching {len(plans)} reverse plans from run {ts}")
 
     def prune(self, t):
+        self.flush(t)
         for k, o in list(self.orders.items()):
             if o["until"] + 120 < t:
                 del self.orders[k]
@@ -235,8 +237,27 @@ class Watcher:
             if qty <= 0:
                 continue
             o["filled"] += qty
-            self.record(o, tr, qty)
+            # Dust (2026-12-10): Polymarket US trades fractions down to 0.01 contracts, and hedging each one on Kalshi
+            # pays a fee rounded up to 1c per order, so 0.01-contract hedges lost 1-2c apiece. A real bot collects
+            # small fills and hedges once at least MIN_HEDGE contracts are waiting; what's left when the order ends
+            # is hedged then (flush), fee rounding and all.
+            if not o.get("pending"):
+                o["pending_tr"] = tr  # the batch's first fill: its time is when the exposure started
+            o["pending"] = o.get("pending", 0.0) + qty
+            if o["pending"] >= MIN_HEDGE - 1e-9:
+                self.hedge_pending(o)
             break
+
+    def hedge_pending(self, o):
+        qty, tr = o.pop("pending", 0.0), o.pop("pending_tr", None)
+        if qty > 1e-9 and tr:
+            self.record(o, tr, qty)
+
+    def flush(self, t):
+        """Hedge leftover small fills of orders that have ended."""
+        for o in self.orders.values():
+            if o.get("pending") and o["until"] < t:
+                self.hedge_pending(o)
 
     def record(self, o, tr, qty):
         seen = now_iso()

@@ -201,6 +201,8 @@ def main():
             kalshi_in_use=round(in_use["kalshi"], 2), pmus_in_use=round(in_use["polymarket_us"], 2),
             kalshi_free=round(max(0, (START["kalshi"] - RESERVE["kalshi"]) * k - in_use["kalshi"]), 2),
             pmus_free=round(max(0, (START["polymarket_us"] - RESERVE["polymarket_us"]) * k - in_use["polymarket_us"]), 2),
+            kalshi_start=round(START["kalshi"] * k, 2), kalshi_reserve=round(RESERVE["kalshi"] * k, 2),
+            pmus_start=round(START["polymarket_us"] * k, 2), pmus_reserve=round(RESERVE["polymarket_us"] * k, 2),
             last_run=last.get("ts_utc", ""), trader_status=last.get("status", ""), mode=last.get("mode", ""), bet_scale=k))
     _write(out, "summary.csv", summary, list(summary[0]))
 
@@ -269,13 +271,14 @@ def main():
                             hindsight_usd=n.get("hindsight_usd"), hedger_fills=n.get("hedger_fills"),
                             hedger_median_s=n.get("hedger_median_s"), catchable_gaps=n.get("catchable_gaps"),
                             learner_predicted_c=n.get("learner_predicted_c"), learner_actual_c=n.get("learner_actual_c"),
-                            learner_rank_corr=n.get("learner_rank_corr"), summary=r.get("summary", ""),
+                            learner_rank_corr=n.get("learner_rank_corr"), reverse_fills=n.get("reverse_fills"),
+                            reverse_usd=n.get("reverse_usd"), summary=r.get("summary", ""),
                             lesson=r.get("lesson", ""),
                             hypotheses=" | ".join(h.get("statement", "") for h in r.get("hypotheses", []))))
     _write(out, "postmortem.csv", sorted(pm_rows, key=lambda r: r["day"], reverse=True),
            ["day", "taken_usd", "taken_fills", "skipped_usd", "full_size_usd", "best_ranking", "best_ranking_usd",
             "hindsight_usd", "hedger_fills", "hedger_median_s", "catchable_gaps", "learner_predicted_c",
-            "learner_actual_c", "learner_rank_corr", "summary", "lesson", "hypotheses"])
+            "learner_actual_c", "learner_rank_corr", "reverse_fills", "reverse_usd", "summary", "lesson", "hypotheses"])
     reverse_tables(d, out)
     print(f"wrote {', '.join(sorted(p.name for p in out.glob('*.csv')))} to {out}")
 
