@@ -12,7 +12,7 @@ import re
 import sys
 import urllib.request
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -189,9 +189,24 @@ def main():
                 open_risk=sum(p["open_risk"] for p in pos))
     span_days = ((datetime.strptime(max(stamps)[:19], "%Y-%m-%dT%H:%M:%S") - datetime.strptime(min(stamps)[:19], "%Y-%m-%dT%H:%M:%S"))
                  .total_seconds() / 86400) if stamps else 0
+    # Return over the last 30 days and the 30 before (by fill time), so the dashboard shows month-to-month results
+    # instead of the total since Nov 10. "locked" is the hedged part only (no leftover luck).
+    t_now = datetime.strptime(now[:19], "%Y-%m-%dT%H:%M:%S")
+    cut1 = (t_now - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S")
+    cut2 = (t_now - timedelta(days=60)).strftime("%Y-%m-%dT%H:%M:%S")
+
+    def window(view, lo, hi):
+        ps = [p for p in pos if lo <= p["fill_time"][:19] < hi and (view == "full_size" or p["_share"])]
+        share = (lambda p: 1.0) if view == "full_size" else (lambda p: p["_share"])
+        taker = sum(_f(h["pnl"]) for h in led if h.get("pnl") not in ("", None) and _f(h.get("net_per_contract")) <= 0.15
+                    and lo <= h["ts_utc"][:19] < hi)
+        return dict(ret=round(sum(p["conservative"] * share(p) for p in ps) + taker, 2),
+                    locked=round(sum(p["locked"] * share(p) for p in ps) + taker, 2), fills=len(ps))
+
     summary = []
     for view, m in (("within_rules", rules), ("full_size", full)):
         total = m["realized"] + m["unrealized"] - m["open_risk"]
+        w30, wprev = window(view, cut1, "9999"), window(view, cut2, cut1)
         summary.append(dict(
             view=view, as_of=now, data_from=min(stamps) if stamps else "", data_to=max(stamps) if stamps else "",
             days=round(span_days, 2), snapshots=len(stamps), runs=len(runs), start_bankroll=100.0,
@@ -203,7 +218,10 @@ def main():
             pmus_free=round(max(0, (START["polymarket_us"] - RESERVE["polymarket_us"]) * k - in_use["polymarket_us"]), 2),
             kalshi_start=round(START["kalshi"] * k, 2), kalshi_reserve=round(RESERVE["kalshi"] * k, 2),
             pmus_start=round(START["polymarket_us"] * k, 2), pmus_reserve=round(RESERVE["polymarket_us"] * k, 2),
-            last_run=last.get("ts_utc", ""), trader_status=last.get("status", ""), mode=last.get("mode", ""), bet_scale=k))
+            last_run=last.get("ts_utc", ""), trader_status=last.get("status", ""), mode=last.get("mode", ""), bet_scale=k,
+            window_start=cut1 + "Z", ret_30d=w30["ret"], locked_30d=w30["locked"], fills_30d=w30["fills"],
+            prev_window_start=cut2 + "Z", ret_prev_30d=wprev["ret"], locked_prev_30d=wprev["locked"], fills_prev_30d=wprev["fills"],
+            prev_days_covered=round(max(0.0, min(30.0, span_days - 30)), 1)))
     _write(out, "summary.csv", summary, list(summary[0]))
 
     # resting orders the practice trader would have on the book right now (latest run)
