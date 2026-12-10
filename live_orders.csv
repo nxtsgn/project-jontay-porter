@@ -51,3 +51,22 @@ ts,mode,sent,action,venue,market,side,price,qty,ok,order_id,detail
 2026-12-10T16:42:09Z,dry_run,0,place,kalshi,KXNCAAWBTOTAL-26DEC10GCUST-150,no,0.74,14.0,1,dry-18,hedge tsc-wcbb-gcan-stmn-2026-12-10-135pt5 yes <= 0.25
 2026-12-10T16:44:36Z,dry_run,0,cancel,kalshi,KXNCAAWBTOTAL-26DEC10GCUST-150,no,0.74,14.0,1,dry-18,no longer wanted
 2026-12-10T17:17:32Z,dry_run,0,place,kalshi,KXNFLREC-26DEC10MINNE-MINCWHITE82-3,yes,0.02,6.0,1,dry-1,hedge astatc-nfl-min-ne-2026-12-10-rec-codwhi-gte3 no <= 0.94
+2026-12-10T17:19:38Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC10MINNE-MINCWHITE82-3,yes,0.02,6.0,1,dry-1,replace/expiry/start
+2026-12-10T17:19:38Z,dry_run,0,place,kalshi,KXNFLREC-26DEC10MINNE-MINCWHITE82-3,yes,0.06,6.0,1,dry-2,hedge astatc-nfl-min-ne-2026-12-10-rec-codwhi-gte3 no <= 0.94
+2026-12-10T17:20:13Z,dry_run,0,cancel_all,kalshi,*,,,1,1,,code update
+2026-12-10T17:20:24Z,dry_run,0,place,kalshi,KXNFLREC-26DEC10MINNE-MINCWHITE82-3,yes,0.06,6.0,1,dry-1,hedge astatc-nfl-min-ne-2026-12-10-rec-codwhi-gte3 no <= 0.94
+2026-12-10T17:22:31Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC10MINNE-MINCWHITE82-3,yes,0.06,6.0,1,dry-1,no longer wanted
+2026-12-10T17:22:31Z,dry_run,0,place,kalshi,KXNFLRECYDS-26DEC10MINNE-MINCWHITE82-25,yes,0.04,6.0,1,dry-2,hedge astatc-nfl-min-ne-2026-12-10-recyd-codwhi-gte25 no <= 0.83
+2026-12-10T17:22:31Z,dry_run,0,place,kalshi,KXNFLRECYDS-26DEC10MINNE-MINCWHITE82-30,yes,0.03,6.0,1,dry-3,hedge astatc-nfl-min-ne-2026-12-10-recyd-codwhi-gte30 no <= 0.85
+2026-12-10T17:24:37Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC10MINNE-MINCWHITE82-25,yes,0.04,6.0,1,dry-2,no longer wanted
+2026-12-10T17:24:37Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC10MINNE-MINCWHITE82-30,yes,0.03,6.0,1,dry-3,no longer wanted
+2026-12-10T17:24:37Z,dry_run,0,place,kalshi,KXNFLRECYDS-26DEC10MINNE-MINCWHITE82-20,yes,0.23,7.0,1,dry-4,hedge astatc-nfl-min-ne-2026-12-10-recyd-codwhi-gte20 no <= 0.75
+2026-12-10T17:24:37Z,dry_run,0,place,kalshi,KXNHLGOAL-26DEC10BOSTB-TBCDASTOUS51-1,yes,0.02,6.0,1,dry-5,hedge astatc-nhl-bos-tb-2026-12-10-goals-chaast-gte1 no <= 0.93
+2026-12-10T17:24:37Z,dry_run,0,place,kalshi,KXNHLGOAL-26DEC10BOSTB-TBIMIKHEYEV95-1,yes,0.02,5.0,1,dry-6,hedge astatc-nhl-bos-tb-2026-12-10-goals-ilymik-gte1 no <= 0.96
+2026-12-10T17:24:37Z,dry_run,0,place,kalshi,KXNHLGOAL-26DEC10BOSTB-TBYGOURDE37-1,yes,0.02,5.0,1,dry-7,hedge astatc-nhl-bos-tb-2026-12-10-goals-yangou-gte1 no <= 0.98
+2026-12-10T17:24:37Z,dry_run,0,place,kalshi,KXNHLGOAL-26DEC10BOSTB-TBJGUENTZEL59-2,yes,0.02,5.0,1,dry-8,hedge astatc-nhl-bos-tb-2026-12-10-goals-jakgue-gte2 no <= 0.98
+2026-12-10T17:27:03Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC10MINNE-MINCWHITE82-20,yes,0.23,7.0,1,dry-4,no longer wanted
+2026-12-10T17:27:03Z,dry_run,0,cancel,kalshi,KXNHLGOAL-26DEC10BOSTB-TBCDASTOUS51-1,yes,0.02,6.0,1,dry-5,replace/expiry/start
+2026-12-10T17:27:03Z,dry_run,0,cancel,kalshi,KXNHLGOAL-26DEC10BOSTB-TBYGOURDE37-1,yes,0.02,5.0,1,dry-7,no longer wanted
+2026-12-10T17:27:03Z,dry_run,0,cancel,kalshi,KXNHLGOAL-26DEC10BOSTB-TBJGUENTZEL59-2,yes,0.02,5.0,1,dry-8,no longer wanted
+2026-12-10T17:27:03Z,dry_run,0,place,kalshi,KXNHLGOAL-26DEC10BOSTB-TBCDASTOUS51-1,yes,0.03,6.0,1,dry-9,hedge astatc-nhl-bos-tb-2026-12-10-goals-chaast-gte1 no <= 0.93
