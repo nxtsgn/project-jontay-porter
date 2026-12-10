@@ -216,6 +216,26 @@ class Hedging(Base):
         self.r.sync()
         self.assertEqual(self.k.orders, {})
 
+    def test_unhedged_fill_survives_restart(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.p.fill_ratio = 0.0
+        self.fill(oid, 4)
+        self.r.poll_fills()
+        self.r = self.make()  # crash + restart
+        self.assertEqual(len(self.r.pending), 1)
+        self.p.fill_ratio = 1.0
+        self.r.hedge_pending()
+        self.assertEqual(self.r.pending, [])
+        self.assertEqual(self.rows("live_fills.csv")[-1]["status"], "hedged")
+        self.assertEqual(self.make().pending, [])
+
+    def test_unexpected_error_does_not_stop_loop(self):
+        def boom():
+            raise ValueError("bad data")
+        self.r.sync = boom
+        self.r.step()  # logged, not raised
+
     def test_three_api_errors_kill(self):
         self.r.sync()
         self.k.fail = True

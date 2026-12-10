@@ -245,9 +245,12 @@ class KalshiDry:
     """Simulated Kalshi: remembers our resting orders; a public trade through our price is a fill (hedger.py rule)."""
     sent = 0
 
+    TAPE_EVERY_S = 5  # the practice hedger reads the same public tape from this server; 1.5 s polling hit HTTP 429
+
     def __init__(self, tape=None):
         self.orders, self.seen, self.n = {}, set(), 0
         self.tape = tape or self._tape
+        self.last_read = 0.0
 
     @staticmethod
     def _tape(since, until):
@@ -280,13 +283,20 @@ class KalshiDry:
         return True, {}
 
     def fills(self, since):
-        if not self.orders:
+        if not self.orders or time.time() - self.last_read < self.TAPE_EVERY_S:
+            return []
+        self.last_read = time.time()
+        try:
+            trades = self.tape(since - 5, time.time())
+        except Exception as e:  # noqa: BLE001  (public data for the simulation; not a venue error)
+            print(f"WARN dry-run tape: {e}", file=sys.stderr)
+            self.last_read += 10
             return []
         by = {}
         for oid, o in self.orders.items():
             by.setdefault(o["ticker"], []).append((oid, o))
         out = []
-        for tr in sorted((x for x in self.tape(since - 5, time.time()) if x["ticker"] in by), key=lambda x: x["created_time"]):
+        for tr in sorted((x for x in trades if x["ticker"] in by), key=lambda x: x["created_time"]):
             if tr["trade_id"] in self.seen:
                 continue
             for oid, o in by[tr["ticker"]]:
@@ -324,7 +334,11 @@ class PmusDry:
         t = time.time()
         self.used = {k: v for k, v in self.used.items() if t - v[0] < 60}
         left, got, spend = qty, 0.0, 0.0
-        for px, avail in self.levels(slug, raw_side == "yes"):
+        try:
+            levels = self.levels(slug, raw_side == "yes")
+        except Exception as e:  # noqa: BLE001
+            return 0.0, None, None, f"book read failed: {e}"
+        for px, avail in levels:
             if left <= 1e-9 or px > limit_px + 1e-9:
                 break
             key = (slug, raw_side, px)
@@ -396,8 +410,9 @@ class Runner:
         st = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
         self.killed = st.get("killed")  # survives restarts until a person runs --reset
         self.resting = {}  # kalshi order id -> spec + placed/expires
-        self.pending = []  # fills still (partly) unhedged
-        self.book = {}  # our own position count: ("kalshi", ticker) / ("polymarket_us", slug) -> signed YES contracts
+        # fills still (partly) unhedged and our own position count survive a restart: a crash must never forget a hedge
+        self.pending = st.get("pending", []) if st.get("mode") == mode else []
+        self.book = {tuple(k.split("|", 1)): v for k, v in st.get("book", {}).items()} if st.get("mode") == mode else {}
         self.errors = {"kalshi": 0, "polymarket_us": 0}
         self.mismatch = 0
         self.fills_since = self.clock() - 60
@@ -405,6 +420,7 @@ class Runner:
         self.rr = 0
         self.last = dict(sync=0.0, reprice=0.0, reconcile=0.0, status=0.0)
         self.note = ""
+        self._had_pending = bool(self.pending)
 
     # ------------------------------------------------------------------ rules
     def ph(self, k, d=None):
@@ -450,10 +466,15 @@ class Runner:
             raise
 
     # ------------------------------------------------------------------ kill
+    def save(self):
+        self.state_file.write_text(json.dumps(dict(
+            mode=self.mode, killed=self.killed, pending=self.pending,
+            book={f"{v}|{m}": q for (v, m), q in self.book.items()}), indent=1) + "\n")
+
     def kill(self, why):
         if not self.killed:
             self.killed = dict(reason=why, at=now_iso(self.clock()))
-            self.state_file.write_text(json.dumps(dict(killed=self.killed)) + "\n")
+            self.save()
             print(f"{now_iso()} KILLED: {why}", file=sys.stderr)
         self.cancel_everything(f"kill: {why}")
 
@@ -597,6 +618,7 @@ class Runner:
             self.book[("kalshi", o["ticker"])] = self.book.get(("kalshi", o["ticker"]), 0.0) + sign * f["qty"]
             self.pending.append(dict(o=o, fill=f, left=f["qty"], got=0.0, spend=0.0, pfee=0.0, fill_px=f["px"],
                                      first=epoch(f["ts"]), seen=t))
+            self.save()
         self.hedge_pending()
 
     def hedge_pending(self):
@@ -630,6 +652,9 @@ class Runner:
                     # keep the remainder on the list: it is retried at the same limit until the game starts
                     if not self.too_close(o, now):
                         self.pending.append(dict(x, first=now, got=0.0, spend=0.0, pfee=0.0, retry=True))
+        if self.pending or self._had_pending:  # save while anything is unhedged, and once more when it clears
+            self.save()
+        self._had_pending = bool(self.pending)
         if self.blocked() and not self.killed and self.resting:
             self.cancel_everything(self.blocked())
 
@@ -667,25 +692,27 @@ class Runner:
             self.kill("positions differ from our books: " + "; ".join(bad[:3]))
 
     # ------------------------------------------------------------------ loop
+    def guarded(self, fn):
+        """Run one part of the loop. API errors are already counted by call(); anything else is logged and the loop
+        goes on, because exiting would stop the hedging of fills already made."""
+        try:
+            fn()
+        except ApiError:
+            pass
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            print(f"{now_iso()} ERROR in {fn.__name__}: {e!r}\n{traceback.format_exc(limit=3)}", file=sys.stderr)
+
     def step(self):
         t = self.clock()
         if t - self.last["sync"] >= SYNC_S:
             self.last["sync"] = t
-            try:
-                self.sync()
-            except ApiError:
-                pass
-        try:
-            self.poll_fills()
-        except ApiError:
-            pass
+            self.guarded(self.sync)
+        self.guarded(self.poll_fills)
         for k, every, fn in (("reprice", REPRICE_S, self.reprice), ("reconcile", RECONCILE_S, self.reconcile)):
             if t - self.last[k] >= every:
                 self.last[k] = t
-                try:
-                    fn()
-                except ApiError:
-                    pass
+                self.guarded(fn)
         if t - self.last["status"] >= STATUS_S:
             self.last["status"] = t
             self.write_status()
