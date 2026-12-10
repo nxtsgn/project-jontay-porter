@@ -10,12 +10,20 @@ proposal. Change any of them.
   it only pays for hedges, and every waiting Kalshi order is already sized so its hedge fits in Polymarket US's free cash.
   So **$49 on Kalshi and $50 on Polymarket US can trade.** (Until Nov 17, $10 per venue was held back.)
 - **Bets grow with the balance.** Every dollar amount in these rules (bankroll, reserve, per-leg caps, unhedged cap, loss
-  limits) and the 25-contract cap is multiplied by *equity ÷ $100*, rounded down to the nearest 10%. So at $110 every limit
+  limits) and the 50-contract cap is multiplied by *equity ÷ $100*, rounded down to the nearest 10%. So at $110 every limit
   is 1.1× what's written here, at $150 it's 1.5×, and at $90 it shrinks to 0.9×. Two safeguards:
   - Equity only counts **settled** results of trades the bot itself chose, minus any unhedged position still open (counted as
     lost). Unsettled or lucky paper gains never make the bets bigger.
   - Growth is capped at **3×** (`max_scale`) and shrinking stops at **0.5×**. Raise the cap once the results justify it.
   - Profit percentages, the number of open positions and the time limits don't change.
+
+## Reverse direction (practice test only, not covered by these rules yet)
+- Since Dec 9 the bot also tests the mirror image: an order **waits on Polymarket US** (no fee for resting orders there) and
+  the hedge is **bought on Kalshi** (7% taker fee) when it fills. It runs at full size on the Oracle server, separate from the
+  practice trader, and isn't in `allowed.strategies`, so it could never trade even after approval. If it proves itself, it
+  gets its own limits here first.
+- Polymarket US fills can be as small as 0.01 contract. Fills under 1 contract are collected and hedged together once a whole
+  contract is waiting (or when the order ends), because Kalshi's fee rounds up to at least 1¢ per order.
 
 ## Each trade
 - **Max $10 per leg** (one side of a hedge on one venue), and at most 50 contracts (25 until Dec 8).
