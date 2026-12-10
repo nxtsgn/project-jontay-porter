@@ -108,9 +108,14 @@ def plan_reverse(rows, ts, min_edge=0.01, budget=50.0, max_spread=0.25, max_plan
                         best[slot] = o
     # size against the real Kalshi book: only as many contracts as 1/mult of the profitable depth
     checked, mult = [], max(1.0, float(rule("min_hedge_depth_multiple", 1.0)))
-    for o in sorted(best.values(), key=lambda o: -o["edge_at_plan"])[:max_book_checks]:
+    top = sorted(best.values(), key=lambda o: -o["edge_at_plan"])[:max_book_checks]
+    # Books read 8 at a time: one by one this took ~40 s and pushed collector runs past their 2-minute slot (2026-12-10).
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        books = list(pool.map(lambda o: kalshi_levels(o["hedge_id"], o["hedge_raw_side"]), top))
+    for o, book in zip(top, books):
         need, depth, usable = o["contracts"], 0.0, []
-        for px, qty in kalshi_levels(o["hedge_id"], o["hedge_raw_side"]):
+        for px, qty in book:
             if 1 - o["rest_px"] - px - taker_cost(px, o["hedge_fee_coef"]) < min_edge or depth >= need * mult:
                 break
             take = min(need * mult - depth, qty)
@@ -129,7 +134,6 @@ def plan_reverse(rows, ts, min_edge=0.01, budget=50.0, max_spread=0.25, max_plan
         edge = 1 - o["rest_px"] - hp - fee("kalshi", o["hedge_fee_coef"], hp, c) / c
         if edge >= min_edge:
             checked.append(dict(o, contracts=c, hedge_px_at_plan=round(hp, 4), edge_at_plan=round(edge, 4)))
-        time.sleep(0.05)  # Kalshi rate limit
     out, per = [], {}
     for o in sorted(checked, key=lambda o: -o["edge_at_plan"]):
         if per.get(o["sport"], 0) < 60 and len(out) < max_plans:
