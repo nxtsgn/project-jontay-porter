@@ -18,8 +18,8 @@ Files (data/paper/): trader_orders.csv (every payload), trader_ledger.csv (pract
 per run, including how many candidates each rule rejected).
 
 Live trading is refused by live_allowed() until: rules approved + mode "live" + TRADING_ENABLED=true + all four API keys
-present + Polymarket US NO-price convention verified + the always-on runner exists (the 5-minute collector is too slow to
-hedge a resting fill within the 2-minute limit).
+present + Polymarket US NO-price convention verified + the always-on runner exists. The runner is scripts/live_runner.py
+on the Oracle server: it places the orders this trader picks and hedges fills within seconds (dry run until this gate passes).
 
     python scripts/trader.py --status        # rules, gate, ledger summary
 """
@@ -56,7 +56,7 @@ SETTLE_AFTER = timedelta(hours=4)
 # Equity recorded before this time included a +$16 "instant hedge" priced off a bad quote; the high-water mark for the
 # drawdown kill starts here so that correction isn't mistaken for a loss.
 EQUITY_RESET_TS = "2026-11-14T21:00:00Z"
-LIVE_RUNNER_BUILT = False  # the always-on process that can hedge within max_unhedged_minutes
+LIVE_RUNNER_BUILT = True  # scripts/live_runner.py (2026-12-10): the always-on process that hedges within seconds
 
 
 def load_rules(path=RULES):

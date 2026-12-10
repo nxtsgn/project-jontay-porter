@@ -1,0 +1,307 @@
+"""Live runner state machine against a fake exchange: no network, no keys, nothing sent anywhere."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import find_arbs  # noqa: E402
+import live_runner as lr  # noqa: E402
+from live_runner import ApiError, Runner, desired_orders  # noqa: E402
+
+find_arbs._SERIES_FEE["KXTEST"] = ("quadratic_with_maker_fees", 1.0)  # no network for fee lookups
+T0 = 1_800_000_000.0
+RUN_TS = lr.now_iso(T0)
+EVENT = lr.now_iso(T0 + 6 * 3600)
+
+
+def rules():
+    r = json.loads((Path(__file__).resolve().parent.parent / "config" / "trading_rules.json").read_text())
+    return r
+
+
+def plan_rows(n=1, rest_px=0.40, hedge_px=0.55, count=10, event=EVENT):
+    run = dict(ts_utc=RUN_TS, status="ok")
+    latest, plans = [], []
+    for i in range(n):
+        tk, slug = f"KXTEST-{i}", f"slug-{i}"
+        key = f"M|{tk}|yes|{slug}"
+        plans.append(dict(placed_ts=RUN_TS, rest_id=tk, rest_norm_side="yes", hedge_id=slug, rest_px=rest_px,
+                          hedge_px_at_plan=hedge_px, hedge_fee_coef=0.0695, event_time=event, sport="nba"))
+        rest = {"ticker": tk, "side": "bid", "count": f"{count:.2f}", "price": f"{rest_px:.4f}"}
+        hedge = {"marketSlug": slug, "intent": "ORDER_INTENT_BUY_SHORT", "price": {"value": f"{1 - (hedge_px + 0.03):.4f}"}}
+        latest += [dict(ts_utc=RUN_TS, strategy="maker", hedge_key=key, leg="rest", payload=json.dumps(rest)),
+                   dict(ts_utc=RUN_TS, strategy="maker", hedge_key=key, leg="hedge_on_fill", payload=json.dumps(hedge))]
+    return run, latest, plans
+
+
+class FakeKalshi:
+    sent = 1
+
+    def __init__(self):
+        self.orders, self.queue, self.n, self.fail, self.cancel_alls = {}, [], 0, False, 0
+        self.pos = {}
+
+    def _maybe_fail(self):
+        if self.fail:
+            raise ApiError("kalshi down")
+
+    def place(self, body):
+        self._maybe_fail()
+        self.n += 1
+        oid = f"k{self.n}"
+        self.orders[oid] = body
+        return oid, float(body["count"]), ""
+
+    def cancel(self, oid, ticker):
+        self._maybe_fail()
+        self.orders.pop(oid, None)
+        return True, {}
+
+    def cancel_all(self):
+        self.cancel_alls += 1
+        self.orders.clear()
+        return True, {}
+
+    def fills(self, since):
+        self._maybe_fail()
+        out, self.queue = self.queue, []
+        return out
+
+    def positions(self):
+        return dict(self.pos)
+
+
+class FakePmus:
+    sent = 1
+
+    def __init__(self, fill_ratio=1.0, cash=100.0):
+        self.fill_ratio, self.cash, self.calls, self.pos = fill_ratio, cash, [], {}
+
+    def buy_ioc(self, slug, raw_side, limit, qty):
+        self.calls.append((slug, raw_side, limit, qty))
+        got = round(qty * self.fill_ratio, 2)
+        return got, (0.56 if got else None), 0.05 if got else 0.0, "fake"
+
+    def buying_power(self):
+        return self.cash
+
+    def positions(self):
+        return dict(self.pos)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.t = [T0 + 30]
+        self.src = plan_rows()
+        self.book = [(0.55, 100.0)]  # NO side of the hedge, cheapest first
+        lr.pmus_levels = lambda slug, raw_yes: self.book
+        lr.STOP_FILE = Path(self.tmp.name) / "STOP"
+        self.k, self.p = FakeKalshi(), FakePmus()
+        self.r = self.make()
+
+    def make(self):
+        return Runner(self.tmp.name, self.k, self.p, "live", rules(), source=lambda: self.src, clock=lambda: self.t[0])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def fill(self, oid, qty, px=0.40):
+        self.k.queue.append(dict(fill_id=f"f{len(self.k.queue)}-{oid}-{self.t[0]}", order_id=oid, ticker=self.k.orders[oid]["ticker"],
+                                 raw_side="yes", px=px, qty=qty, fee=0.02, ts=lr.now_iso(self.t[0])))
+
+    def rows(self, name):
+        import csv
+        p = Path(self.tmp.name) / name
+        if not p.exists():
+            return []
+        with p.open() as fh:
+            return list(csv.DictReader(fh))
+
+
+class Placement(Base):
+    def test_places_wanted_orders_once(self):
+        self.src = plan_rows(n=3)
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 3)
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 3)
+        body = next(iter(self.k.orders.values()))
+        self.assertTrue(body["post_only"])
+        self.assertEqual(body["time_in_force"], "good_till_canceled")
+        self.assertLessEqual(body["expiration_time"], self.t[0] + lr.ORDER_LIFE_S)
+
+    def test_dropped_order_is_cancelled(self):
+        self.src = plan_rows(n=2)
+        self.r.sync()
+        run, latest, plans = plan_rows(n=1)
+        self.src = (run, latest, plans)
+        self.r.sync()
+        self.assertEqual([b["ticker"] for b in self.k.orders.values()], ["KXTEST-0"])
+
+    def test_skip_when_hedge_already_loses(self):
+        self.book = [(0.62, 100.0)]  # 1 - 0.40 - 0.62 < 0
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.assertIn("no edge", self.rows("live_orders.csv")[-1]["detail"])
+
+    def test_pmus_buying_power_limits_orders(self):
+        self.p.cash = 10.0  # each hedge needs 10 x 0.58 = $5.80
+        self.src = plan_rows(n=3)
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+
+    def test_not_placed_close_to_start(self):
+        self.src = plan_rows(event=lr.now_iso(self.t[0] + 5 * 60))
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+
+    def test_trader_kill_cancels_everything(self):
+        self.r.sync()
+        self.src = (dict(ts_utc=RUN_TS, status="KILLED (TRADING_ENABLED=false)"), [], [])
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.assertIsNone(self.r.killed)  # the trader's own kill; clears when the trader resumes
+
+    def test_stale_run_cancels_everything(self):
+        self.r.sync()
+        self.t[0] += lr.STALE_RUN_S + 1
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+
+    def test_hedge_moves_cancels(self):
+        self.r.sync()
+        self.book = [(0.63, 100.0)]
+        self.r.reprice()
+        self.assertEqual(self.k.orders, {})
+
+
+class Hedging(Base):
+    def test_fill_is_hedged_at_once(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.fill(oid, 4)
+        self.r.poll_fills()
+        self.assertEqual(self.p.calls, [("slug-0", "no", 0.58, 4)])
+        row = self.rows("live_fills.csv")[0]
+        self.assertEqual(row["status"], "hedged")
+        # (1 - 0.40 - 0.56) x 4 - 0.05 PM-US fee - 0.02 Kalshi fee
+        self.assertAlmostEqual(float(row["locked_pnl"]), 0.09, places=2)
+        self.assertIn(oid, self.r.resting)  # 6 of 10 still resting
+        self.assertEqual(self.r.book[("kalshi", "KXTEST-0")], 4)
+        self.assertEqual(self.r.book[("polymarket_us", "slug-0")], -4)
+
+    def test_partial_hedge_retried_then_kill_after_limit(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.p.fill_ratio = 0.5
+        self.fill(oid, 4)
+        self.r.poll_fills()
+        self.assertEqual(len(self.r.pending), 1)
+        self.p.fill_ratio = 0.0
+        self.t[0] += 30
+        self.r.hedge_pending()
+        self.assertIsNone(self.r.killed)
+        self.t[0] += 120
+        self.r.hedge_pending()
+        self.assertIn("unhedged", self.r.killed["reason"])
+        self.assertEqual(self.k.orders, {})  # every resting order cancelled
+        self.assertEqual(self.rows("live_fills.csv")[0]["status"], "PARTIAL")
+        self.assertEqual(len(self.r.pending), 1)  # remainder still being retried at the same limit
+        self.assertTrue(all(c[2] == 0.58 for c in self.p.calls))  # never chased above the limit
+        # the kill survives a restart until a person resets it
+        self.r = self.make()
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+
+    def test_three_api_errors_kill(self):
+        self.r.sync()
+        self.k.fail = True
+        for _ in range(3):
+            with self.assertRaises(ApiError):
+                self.r.poll_fills()
+        self.assertIn("3 API errors", self.r.killed["reason"])
+        self.assertEqual(self.k.cancel_alls, 1)
+
+    def test_unhedged_exposure_blocks_new_orders(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.p.fill_ratio = 0.0
+        self.fill(oid, 10, px=0.60)  # $6 unhedged > $5 limit
+        self.r.poll_fills()
+        self.assertIn("unhedged exposure", self.r.blocked())
+
+
+class KillSwitches(Base):
+    def test_stop_file(self):
+        self.r.sync()
+        lr.STOP_FILE.write_text("stop")
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.assertIn("STOP", self.r.killed["reason"])
+
+    def test_position_mismatch_twice_kills(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.fill(oid, 4)
+        self.r.poll_fills()
+        self.k.pos, self.p.pos = {"KXTEST-0": 4}, {"slug-0": -4}
+        self.r.reconcile()
+        self.assertIsNone(self.r.killed)
+        self.k.pos = {"KXTEST-0": 7}  # someone else traded, or we missed a fill
+        self.r.reconcile()
+        self.assertIsNone(self.r.killed)  # once could be a fill still being processed
+        self.r.reconcile()
+        self.assertIn("positions differ", self.r.killed["reason"])
+
+
+class Parsing(unittest.TestCase):
+    def test_desired_orders_from_trader_files(self):
+        run, latest, plans = plan_rows(n=2)
+        want, why = desired_orders(run, latest, plans, T0 + 10)
+        self.assertEqual(why, "")
+        w = want["M|KXTEST-0|yes|slug-0"]
+        self.assertEqual((w["raw_side"], w["px"], w["count"], w["hedge_raw"]), ("yes", 0.40, 10.0, "no"))
+        self.assertAlmostEqual(w["hedge_limit"], 0.58)  # BUY_SHORT payload carries the YES price 0.42
+
+    def test_hedge_limit_rounded_to_cent(self):
+        run, latest, plans = plan_rows()
+        h = json.loads(latest[1]["payload"])
+        h["price"]["value"] = "0.6494"  # NO limit 0.3506 -> 0.35
+        latest[1]["payload"] = json.dumps(h)
+        self.assertEqual(desired_orders(run, latest, plans, T0 + 10)[0]["M|KXTEST-0|yes|slug-0"]["hedge_limit"], 0.35)
+
+    def test_kalshi_no_side_order(self):
+        run, latest, plans = plan_rows()
+        rest = json.loads(latest[0]["payload"])
+        rest.update(side="ask", price="0.6000")  # buy NO at 0.40 = sell YES at 0.60
+        latest[0]["payload"] = json.dumps(rest)
+        want, _ = desired_orders(run, latest, plans, T0 + 10)
+        self.assertEqual(want["M|KXTEST-0|yes|slug-0"]["raw_side"], "no")
+
+
+class DryVenues(unittest.TestCase):
+    def test_dry_kalshi_fill_rule(self):
+        trades = []
+        k = lr.KalshiDry(tape=lambda a, b: trades)
+        oid, rem, _ = k.place({"ticker": "KXTEST-1", "side": "bid", "count": "5.00", "price": "0.4000"})
+        k.orders[oid]["t"] = T0
+        ts = lr.now_iso(T0 + 5)
+        trades += [dict(trade_id="a", ticker="KXTEST-1", taker_side="yes", yes_price_dollars="0.40", no_price_dollars="0.60", count_fp="3", created_time=ts),
+                   dict(trade_id="b", ticker="KXTEST-1", taker_side="no", yes_price_dollars="0.41", no_price_dollars="0.59", count_fp="3", created_time=ts),
+                   dict(trade_id="c", ticker="KXTEST-1", taker_side="no", yes_price_dollars="0.39", no_price_dollars="0.61", count_fp="9", created_time=ts)]
+        f = k.fills(T0)
+        self.assertEqual([(x["fill_id"], x["qty"]) for x in f], [("c", 5.0)])  # only a taker SELLING YES at <= 0.40
+
+    def test_dry_pmus_walks_book_to_limit(self):
+        p = lr.PmusDry(levels=lambda s, y: [(0.55, 2.0), (0.57, 3.0), (0.60, 10.0)])
+        got, avg, fee_, _ = p.buy_ioc("s", "no", 0.58, 10)
+        self.assertEqual(got, 5.0)
+        self.assertAlmostEqual(avg, (2 * 0.55 + 3 * 0.57) / 5)
+        self.assertEqual(p.buy_ioc("s", "no", 0.58, 10)[0], 0.0)  # depth already taken in the last minute
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -56,11 +56,14 @@ proposal. Change any of them.
 - **Lose $5 in a day:** no new trades until the next day.
 - **Down $15 from the highest balance so far (15% of $100, scaled with the balance):** cancel every open order, stop
   completely, and wait for you to restart it. Both loss limits count resting-order results as well as instant hedges.
-- **Kill switch:** a GitHub repo variable `TRADING_ENABLED`. Set it to `false` and the bot cancels all open orders on its next
-  check and does nothing else. Existing hedged positions are left alone; they settle on their own.
+- **Kill switch:** a GitHub repo variable `TRADING_ENABLED`. Set it to `false` and the bot cancels all open orders within
+  about 3 minutes (the next collector run) and places nothing new. Existing hedged positions are left alone; they settle on
+  their own. For an instant stop, create the file `~/.config/jontay/STOP` on the server.
 - **It also kills itself if:**
   - either venue returns 3 errors in a row,
-  - a venue's balance differs from the bot's records by more than $1,
+  - a venue's positions differ from the bot's records twice in a row, a minute apart (a missed fill, or a trade the bot
+    didn't make). This replaces a $1 balance check, which would trip every time a game settles and pays out,
+  - unhedged positions are worth more than the $5 limit,
   - a leg can't be hedged in time, or
   - a game we hold is postponed or cancelled. Postponements are where Kalshi and Polymarket US settle differently, see
     [the rules review §9b](../research/legal-and-rules-review.md).
@@ -93,11 +96,37 @@ changes, which are for you to approve. Every change it makes is logged in `data/
 - If a fill can't be checked (rate limits), it's left out rather than guessed.
 - Instant hedges only count if they were profitable at real depth and still there one run later.
 
-## One practical consequence
-The resting-order strategy needs the bot to hedge within about **2 minutes** of a fill. The GitHub Actions collector only
-runs every 5 minutes (and each run takes ~2), so the live bot can't run there. It will need a small always-on process, like a cheap cloud VM or a
-computer that stays on. We'll pick one when the data justifies going live. Taker-taker hedges have no waiting period, but they
-still need both orders sent within seconds of each other.
+## The live program (built 2026-12-10, running as a dry run)
+The resting-order strategy needs the bot to hedge within about **2 minutes** of a fill, which the 5-minute collector can't
+do. `scripts/live_runner.py` runs all the time on the Oracle server (service `jontay-live`):
+- Every 20 seconds it reads the orders the trader picked. It places new ones on Kalshi (post-only, so they never pay the
+  taker fee), cancels any the trader dropped, and lets every order expire on its own after 15 minutes in case the
+  program dies.
+- Every 1.5 seconds it checks for Kalshi fills and buys the hedge on Polymarket US at once, never more than 3 cents above the
+  planned price. Whatever doesn't fill is retried. After 2 minutes the kill switch trips, but it keeps trying at the same
+  limit.
+- It cancels an order once its hedge would lose money, 10 minutes before the game starts, or when Polymarket US no longer
+  has the cash to hedge every resting order at once.
+- It only places an order if the hedge is still profitable at that moment.
+- **Dry run (today):** the same code, but the venues are simulated from public data. A Kalshi trade through our price counts
+  as a fill, and the hedge walks Polymarket US's real order book. Every request it would have sent is logged
+  (`live_orders.csv`, `live_fills.csv`, `live_status.json` on the hedger-data branch). Nothing is sent and it holds no
+  Kalshi key.
+- Only the resting-order strategy runs here. Instant (taker-taker) hedges are about 3 minutes old by the time the server
+  sees them, so it skips them.
+
+## Before the first real trade (checklist)
+1. **You:** approve these rules (`approved: true`) and set `mode` to `"live"`.
+2. **You:** fund each account. $20 per venue is enough to start; see the Dec 10 backtest in the project notes.
+3. **You:** create a Kalshi API key and save it on the server with `scripts/store_kalshi_key.sh`. The Polymarket US key is
+   already there.
+4. **You:** set `TRADING_ENABLED=true` on the server (`~/.config/jontay/live.env`) and in the GitHub repo variable.
+5. **Me:** confirm Polymarket US's NO-price convention with an order preview. The preview places nothing. Then flip
+   `PMUS_SHORT_PRICE_IS_YES_PRICE_VERIFIED`.
+6. **Optional, recommended:** a fake-money test on Kalshi's demo exchange (a free demo.kalshi.co account and a demo key,
+   `store_kalshi_key.sh --demo`, then `live_runner.py --kalshi-demo-smoke`).
+7. **Me:** restart `jontay-live`. Its first log line says LIVE or DRY_RUN and names any gate that is still closed. A live
+   runner never restarts itself on new code. A person restarts it.
 
 ## To approve
 Edit the numbers you want to change, then tell me "approved" (or set the fields yourself). I'll record the date.

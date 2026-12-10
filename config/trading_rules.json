@@ -72,11 +72,14 @@
     "repo_variable": "TRADING_ENABLED",
     "auto_kill_on": [
       "3 API errors in a row on either venue",
-      "venue balance differs from the bot's books by more than $1",
+      "a venue's positions differ from the bot's books (seen twice in a row, 1 minute apart)",
+      "unhedged exposure above max_unhedged_exposure",
+      "the STOP file on the server (~/.config/jontay/STOP)",
       "an unhedged leg older than max_unhedged_minutes that cannot be hedged within max_hedge_slippage_cents",
       "a game we hold is postponed or cancelled",
       "total_drawdown_kill reached"
     ],
-    "on_kill": "cancel all open orders on both venues, keep existing hedged positions, notify via GitHub issue"
+    "on_kill": "cancel all open orders on both venues, keep hedging fills already made (never above the slippage limit), keep existing hedged positions, stop new orders until a person runs live_runner.py --reset; the kill shows in live_status.json on the hedger-data branch",
+    "_runner_note": "scripts/live_runner.py on the Oracle server does all of this (2026-12-10). Balance check replaced by a position check: settlements move balances, so a $1 balance rule would trip on every payout; positions catch the same failures (missed fills, trades we didn't make)"
   }
 }
