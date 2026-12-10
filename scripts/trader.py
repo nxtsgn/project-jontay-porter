@@ -319,7 +319,15 @@ def maker(rules, book, plans, ts, now, rej):
         if common_checks(rules, book, o, kind, now, rej) is not True:
             continue
         rp, hp = float(o["rest_px"]), float(o["hedge_px_at_plan"])
+        # A plan already under the minimum at its own (larger) size can't pass at a smaller one, so say so before
+        # sizing; otherwise these were all logged as "too few contracts after caps" once Kalshi capital ran out (2026-12-09).
+        if f(o.get("edge_at_plan")) is not None and f(o["edge_at_plan"]) * 100 < rules["per_hedge"]["min_net_edge_maker_cents"]:
+            rej.update(["edge below minimum"])
+            continue
         c = size(rules, book, kind, [("kalshi", rp, None), ("polymarket_us", hp, float(o["contracts"]))])
+        if c < rules["per_hedge"]["min_contracts"] and book.room("kalshi") < rules["per_hedge"]["min_contracts"] * rp:
+            rej.update(["Kalshi capital tied up in better resting orders"])
+            continue
         if c < rules["per_hedge"]["min_contracts"]:
             rej.update(["too few contracts after caps"])
             continue
