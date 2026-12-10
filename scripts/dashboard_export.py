@@ -276,7 +276,43 @@ def main():
            ["day", "taken_usd", "taken_fills", "skipped_usd", "full_size_usd", "best_ranking", "best_ranking_usd",
             "hindsight_usd", "hedger_fills", "hedger_median_s", "catchable_gaps", "learner_predicted_c",
             "learner_actual_c", "learner_rank_corr", "summary", "lesson", "hypotheses"])
+    reverse_tables(d, out)
     print(f"wrote {', '.join(sorted(p.name for p in out.glob('*.csv')))} to {out}")
+
+
+def reverse_tables(d, out):
+    """Reverse direction (rest on Polymarket US, hedge on Kalshi; since 2026-12-09). Fills come from the Oracle server's
+    log on the hedger-data branch: <data>/hedger/reverse_hedges.csv if present, else `git show origin/hedger-data:...`.
+    Conservative like the rest: contracts left unhedged count as a total loss of what they cost."""
+    import subprocess
+    p = d / "hedger" / "reverse_hedges.csv"
+    if p.exists():
+        fills = list(csv.DictReader(p.open()))
+    else:
+        r = subprocess.run(["git", "show", "origin/hedger-data:reverse_hedges.csv"], capture_output=True, text=True,
+                           cwd=Path(__file__).resolve().parent.parent)
+        fills = list(csv.DictReader(r.stdout.splitlines())) if r.returncode == 0 else []
+    runs = _read(d, "reverse_runs.csv")
+    rows = []
+    for r in sorted(fills, key=lambda r: r["fill_ts"], reverse=True):
+        lost = _f(r["unhedged_qty"]) * _f(r["rest_px"])
+        rows.append(dict(fill_time=r["fill_ts"][:19] + "Z", sport=r["sport"], market=r["market_type"],
+                         who=r.get("player") or game_names(r["hedge_id"])[0] or r["rest_id"], pmus_market=r["rest_id"],
+                         side=r["rest_raw_side"], price=r["rest_px"], filled=r["fill_qty"], hedged=r["hedged_qty"],
+                         hedge_price=r["hedge_avg_px"], unhedged=r["unhedged_qty"], status=r["status"],
+                         seconds_to_hedge=r["seconds_fill_to_hedge"], locked=r["locked_pnl"],
+                         conservative=round(_f(r["locked_pnl"]) - lost, 2)))
+    _write(out, "reverse.csv", rows, ["fill_time", "sport", "market", "who", "pmus_market", "side", "price", "filled",
+                                      "hedged", "hedge_price", "unhedged", "status", "seconds_to_hedge", "locked",
+                                      "conservative"])
+    plans = [r for r in runs if r.get("ts_utc")]
+    summ = dict(since=min((r["ts_utc"] for r in plans), default=""), runs=len(plans),
+                plans=int(sum(_f(r["plans"]) for r in plans)), latest_plans=int(_f(plans[-1]["plans"])) if plans else 0,
+                fills=len(rows), contracts=round(sum(_f(r["filled"]) for r in rows), 2),
+                locked=round(sum(_f(r["locked"]) for r in rows), 2),
+                unhedged_contracts=round(sum(_f(r["unhedged"]) for r in rows), 2),
+                conservative=round(sum(r["conservative"] for r in rows), 2))
+    _write(out, "reverse_summary.csv", [summ], list(summ))
 
 
 if __name__ == "__main__":
