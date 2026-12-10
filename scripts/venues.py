@@ -25,9 +25,10 @@ PMUS_ORDER_PATH = "/v1/orders"
 PMUS_PREVIEW_PATH = "/v1/order/preview"
 
 # Polymarket US docs say an order's price "always refers to the YES side", so buying NO at 0.40 is sent as 0.60.
-# Not yet confirmed with a real preview call. trader.live_allowed() refuses live trading until this is True; flip it
-# only after POST /v1/order/preview on a tiny BUY_SHORT order shows the expected price.
-PMUS_SHORT_PRICE_IS_YES_PRICE_VERIFIED = False
+# 2026-12-10: POST /v1/order/preview of BUY_SHORT at 0.60 came back as side ORDER_SIDE_SELL, price 0.6, outcome NO (sell
+# YES at 0.60 = buy NO at 0.40), matching the docs. Preview gives no fill estimate on an empty account, so the live
+# runner also kills itself if any hedge fills above its limit (impossible if this convention holds).
+PMUS_SHORT_PRICE_IS_YES_PRICE_VERIFIED = True
 
 
 def _px(p):

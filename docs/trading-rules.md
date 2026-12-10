@@ -121,8 +121,8 @@ do. `scripts/live_runner.py` runs all the time on the Oracle server (service `jo
 3. **You:** create a Kalshi API key and save it on the server with `scripts/store_kalshi_key.sh`. The Polymarket US key is
    already there.
 4. **You:** set `TRADING_ENABLED=true` on the server (`~/.config/jontay/live.env`) and in the GitHub repo variable.
-5. **Me:** confirm Polymarket US's NO-price convention with an order preview. The preview places nothing. Then flip
-   `PMUS_SHORT_PRICE_IS_YES_PRICE_VERIFIED`.
+5. ~~Confirm Polymarket US's NO-price convention~~ Done Dec 10 with an order preview, which places nothing: "buy NO at
+   0.40" came back as "sell YES at 0.60". If a real hedge ever fills worse than its limit anyway, the runner kills itself.
 6. **Optional, recommended:** a fake-money test on Kalshi's demo exchange (a free demo.kalshi.co account and a demo key,
    `store_kalshi_key.sh --demo`, then `live_runner.py --kalshi-demo-smoke`).
 7. **Me:** restart `jontay-live`. Its first log line says LIVE or DRY_RUN and names any gate that is still closed. A live

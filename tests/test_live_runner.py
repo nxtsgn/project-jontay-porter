@@ -216,6 +216,14 @@ class Hedging(Base):
         self.r.sync()
         self.assertEqual(self.k.orders, {})
 
+    def test_fill_above_limit_kills(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.p.buy_ioc = lambda *a: (4.0, 0.70, 0.05, "fake")  # limit is 0.58
+        self.fill(oid, 4)
+        self.r.poll_fills()
+        self.assertIn("price convention", self.r.killed["reason"])
+
     def test_unhedged_fill_survives_restart(self):
         self.r.sync()
         oid = next(iter(self.k.orders))

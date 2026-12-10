@@ -633,6 +633,11 @@ class Runner:
                     got, avg, pfee, detail = 0.0, None, 0.0, "API error"
                 self.log_order("hedge_ioc", "polymarket_us", o["hedge_slug"], o["hedge_raw"], o["hedge_limit"],
                                round(x["left"], 2), got > 0, detail=f"filled {got:g} @ {avg} {detail}")
+                if got and avg is not None and avg > o["hedge_limit"] + 0.005:
+                    # impossible if Polymarket US prices orders the way its docs say (YES price, NO = 1 - price); a
+                    # fill above our limit means the convention is wrong, so stop after this one hedge
+                    self.kill(f"hedge on {o['hedge_slug']} filled at {avg:.4f}, above its limit {o['hedge_limit']}: "
+                              "check the Polymarket US price convention (venues.PMUS_SHORT_PRICE_IS_YES_PRICE_VERIFIED)")
                 if got:
                     if pfee is None:  # simulated: the fee the venue would charge
                         pfee = fee("polymarket_us", o["fee_coef"], avg, max(1, math.ceil(got)))
