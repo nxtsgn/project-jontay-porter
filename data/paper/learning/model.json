@@ -1,9 +1,9 @@
 {
- "updated": "2026-12-11T15:10:34Z",
+ "updated": "2026-12-11T15:12:25Z",
  "min_samples": 30,
  "groups": {
   "maker": {
-   "n": 306684,
+   "n": 306740,
    "hit_rate": 0.0006,
    "raw_value_per_contract": 1e-05,
    "value_per_contract": 1e-05,
@@ -12,16 +12,16 @@
    "action": "normal"
   },
   "taker": {
-   "n": 502316,
+   "n": 502345,
    "hit_rate": 0.0032,
-   "raw_value_per_contract": 0.00026,
-   "value_per_contract": 0.00026,
-   "low": 0.00017,
-   "high": 0.00035,
+   "raw_value_per_contract": 0.00027,
+   "value_per_contract": 0.00027,
+   "low": 0.00018,
+   "high": 0.00036,
    "action": "normal"
   },
   "maker|prop": {
-   "n": 100975,
+   "n": 101021,
    "hit_rate": 0.001,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -30,7 +30,7 @@
    "action": "normal"
   },
   "maker|total": {
-   "n": 107168,
+   "n": 107175,
    "hit_rate": 0.0003,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -39,7 +39,7 @@
    "action": "normal"
   },
   "maker|spread": {
-   "n": 84492,
+   "n": 84495,
    "hit_rate": 0.0004,
    "raw_value_per_contract": 4e-05,
    "value_per_contract": 4e-05,
@@ -75,21 +75,21 @@
    "action": "normal"
   },
   "taker|spread": {
-   "n": 106939,
-   "hit_rate": 0.0028,
+   "n": 106946,
+   "hit_rate": 0.0029,
    "raw_value_per_contract": 0.00021,
    "value_per_contract": 0.00021,
-   "low": 1e-05,
+   "low": 2e-05,
    "high": 0.00041,
    "action": "normal"
   },
   "taker|total": {
-   "n": 24848,
-   "hit_rate": 0.0524,
-   "raw_value_per_contract": 0.00438,
-   "value_per_contract": 0.00438,
-   "low": 0.00397,
-   "high": 0.00478,
+   "n": 24870,
+   "hit_rate": 0.0532,
+   "raw_value_per_contract": 0.00445,
+   "value_per_contract": 0.00445,
+   "low": 0.00404,
+   "high": 0.00485,
    "action": "normal"
   },
   "maker|prop|nba": {
@@ -102,7 +102,7 @@
    "action": "normal"
   },
   "maker|total|cbb": {
-   "n": 20245,
+   "n": 20246,
    "hit_rate": 0.0001,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -219,12 +219,12 @@
    "action": "normal"
   },
   "maker|prop|nhl": {
-   "n": 1542,
+   "n": 1588,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
-   "low": -0.00163,
-   "high": 0.00163,
+   "low": -0.00161,
+   "high": 0.00161,
    "action": "normal"
   },
   "maker|spread|nhl": {
@@ -300,30 +300,30 @@
    "action": "normal"
   },
   "maker|total|lal": {
-   "n": 181,
+   "n": 184,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
-   "low": -0.00476,
-   "high": 0.00476,
+   "low": -0.00472,
+   "high": 0.00472,
    "action": "normal"
   },
   "maker|spread|sea": {
-   "n": 99,
+   "n": 102,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 1e-05,
-   "low": -0.00643,
-   "high": 0.00645,
+   "low": -0.00634,
+   "high": 0.00635,
    "action": "normal"
   },
   "maker|total|sea": {
-   "n": 101,
+   "n": 104,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
-   "low": -0.00638,
-   "high": 0.00638,
+   "low": -0.00628,
+   "high": 0.00628,
    "action": "normal"
   },
   "taker|prop|nba": {
@@ -438,9 +438,9 @@
    "n": 158,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": 0.00049,
-   "low": -0.00461,
-   "high": 0.00559,
+   "value_per_contract": 0.0005,
+   "low": -0.0046,
+   "high": 0.0056,
    "action": "normal"
   },
   "taker|moneyline|cfb": {
@@ -456,18 +456,18 @@
    "n": 108,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": 0.00068,
-   "low": -0.00548,
-   "high": 0.00685,
+   "value_per_contract": 0.0007,
+   "low": -0.00547,
+   "high": 0.00686,
    "action": "normal"
   },
   "taker|total|cfb": {
    "n": 101,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": 0.00072,
-   "low": -0.00565,
-   "high": 0.0071,
+   "value_per_contract": 0.00074,
+   "low": -0.00564,
+   "high": 0.00711,
    "action": "normal"
   },
   "taker|moneyline|nfl": {
@@ -501,7 +501,7 @@
    "n": 550,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": 0.00015,
+   "value_per_contract": 0.00016,
    "low": -0.00258,
    "high": 0.00289,
    "action": "normal"
@@ -534,30 +534,30 @@
    "action": "normal"
   },
   "taker|spread|lal": {
-   "n": 247,
-   "hit_rate": 0.0526,
-   "raw_value_per_contract": 0.00777,
-   "value_per_contract": 0.0072,
-   "low": 0.00313,
-   "high": 0.01128,
+   "n": 248,
+   "hit_rate": 0.0524,
+   "raw_value_per_contract": 0.00774,
+   "value_per_contract": 0.00718,
+   "low": 0.00311,
+   "high": 0.01125,
    "action": "normal"
   },
   "taker|total|uel": {
    "n": 118,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": 0.00063,
-   "low": -0.00526,
-   "high": 0.00653,
+   "value_per_contract": 0.00064,
+   "low": -0.00525,
+   "high": 0.00654,
    "action": "normal"
   },
   "taker|total|lal": {
-   "n": 769,
-   "hit_rate": 0.8505,
-   "raw_value_per_contract": 0.07948,
-   "value_per_contract": 0.07758,
-   "low": 0.07527,
-   "high": 0.07989,
+   "n": 779,
+   "hit_rate": 0.8524,
+   "raw_value_per_contract": 0.07964,
+   "value_per_contract": 0.07776,
+   "low": 0.07546,
+   "high": 0.08005,
    "action": "normal"
   },
   "taker|spread|eflch": {
@@ -573,18 +573,18 @@
    "n": 193,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": 0.00041,
-   "low": -0.0042,
-   "high": 0.00502,
+   "value_per_contract": 0.00042,
+   "low": -0.00419,
+   "high": 0.00503,
    "action": "normal"
   },
   "taker|total|eflch": {
    "n": 273,
    "hit_rate": 0.9231,
    "raw_value_per_contract": 0.0623,
-   "value_per_contract": 0.05834,
-   "low": 0.05446,
-   "high": 0.06222,
+   "value_per_contract": 0.05835,
+   "low": 0.05447,
+   "high": 0.06223,
    "action": "normal"
   },
   "taker|spread|uecl": {
@@ -620,16 +620,16 @@
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.00028,
    "low": -0.00346,
-   "high": 0.00402,
+   "high": 0.00403,
    "action": "normal"
   },
   "taker|total|epl": {
    "n": 9,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": 0.00302,
-   "low": -0.01834,
-   "high": 0.02438,
+   "value_per_contract": 0.00307,
+   "low": -0.01829,
+   "high": 0.02443,
    "action": "normal"
   },
   "taker|spread|epl": {
@@ -642,21 +642,21 @@
    "action": "normal"
   },
   "taker|spread|sea": {
-   "n": 212,
-   "hit_rate": 0.934,
-   "raw_value_per_contract": 0.07621,
-   "value_per_contract": 0.06966,
-   "low": 0.06474,
-   "high": 0.07458,
+   "n": 218,
+   "hit_rate": 0.9358,
+   "raw_value_per_contract": 0.07636,
+   "value_per_contract": 0.06996,
+   "low": 0.06512,
+   "high": 0.0748,
    "action": "normal"
   },
   "taker|total|sea": {
-   "n": 408,
-   "hit_rate": 0.9706,
-   "raw_value_per_contract": 0.07532,
-   "value_per_contract": 0.072,
-   "low": 0.06883,
-   "high": 0.07517,
+   "n": 420,
+   "hit_rate": 0.9714,
+   "raw_value_per_contract": 0.07538,
+   "value_per_contract": 0.07216,
+   "low": 0.06903,
+   "high": 0.07529,
    "action": "normal"
   },
   "maker|prop|nba|50-80c|3-12h": {
@@ -966,7 +966,7 @@
    "action": "normal"
   },
   "maker|total|cbb|50-80c|>12h": {
-   "n": 3521,
+   "n": 3522,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -3e-05,
@@ -1821,39 +1821,39 @@
    "action": "normal"
   },
   "maker|prop|nhl|<20c|3-12h": {
-   "n": 1264,
+   "n": 1279,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -8e-05,
-   "low": -0.00188,
-   "high": 0.00172,
+   "low": -0.00187,
+   "high": 0.00171,
    "action": "normal"
   },
   "maker|prop|nhl|>80c|3-12h": {
-   "n": 54,
+   "n": 58,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00135,
-   "low": -0.01007,
-   "high": 0.00737,
+   "value_per_contract": -0.00128,
+   "low": -0.0097,
+   "high": 0.00713,
    "action": "normal"
   },
   "maker|prop|nhl|20-50c|3-12h": {
-   "n": 124,
+   "n": 146,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00069,
-   "low": -0.00645,
-   "high": 0.00506,
+   "value_per_contract": -0.0006,
+   "low": -0.00591,
+   "high": 0.0047,
    "action": "normal"
   },
   "maker|prop|nhl|50-80c|3-12h": {
-   "n": 53,
+   "n": 58,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00137,
-   "low": -0.01017,
-   "high": 0.00743,
+   "value_per_contract": -0.00128,
+   "low": -0.0097,
+   "high": 0.00713,
    "action": "normal"
   },
   "maker|spread|nhl|>80c|>12h": {
@@ -1983,57 +1983,57 @@
    "action": "normal"
   },
   "maker|total|lal|20-50c|>12h": {
-   "n": 103,
+   "n": 105,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00081,
-   "low": -0.00713,
-   "high": 0.0055,
+   "value_per_contract": -0.0008,
+   "low": -0.00705,
+   "high": 0.00545,
    "action": "normal"
   },
   "maker|total|lal|>80c|>12h": {
-   "n": 62,
+   "n": 63,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00122,
-   "low": -0.00936,
-   "high": 0.00692,
+   "value_per_contract": -0.0012,
+   "low": -0.00928,
+   "high": 0.00687,
    "action": "normal"
   },
   "maker|spread|sea|<20c|>12h": {
-   "n": 33,
+   "n": 34,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00189,
-   "low": -0.01304,
-   "high": 0.00927,
+   "value_per_contract": -0.00185,
+   "low": -0.01284,
+   "high": 0.00914,
    "action": "normal"
   },
   "maker|spread|sea|>80c|>12h": {
-   "n": 66,
+   "n": 68,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00116,
-   "low": -0.00905,
-   "high": 0.00672,
+   "value_per_contract": -0.00114,
+   "low": -0.00891,
+   "high": 0.00663,
    "action": "normal"
   },
   "maker|total|sea|<20c|>12h": {
-   "n": 66,
+   "n": 68,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00116,
-   "low": -0.00905,
-   "high": 0.00672,
+   "value_per_contract": -0.00114,
+   "low": -0.00891,
+   "high": 0.00663,
    "action": "normal"
   },
   "maker|total|sea|50-80c|>12h": {
-   "n": 33,
+   "n": 34,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00189,
-   "low": -0.01304,
-   "high": 0.00927,
+   "value_per_contract": -0.00185,
+   "low": -0.01284,
+   "high": 0.00914,
    "action": "normal"
   },
   "maker|total|lal|50-80c|>12h": {
@@ -3918,12 +3918,12 @@
    "action": "normal"
   },
   "taker|total|lal|<20c|>12h": {
-   "n": 262,
-   "hit_rate": 0.9313,
-   "raw_value_per_contract": 0.08103,
-   "value_per_contract": 0.07493,
-   "low": 0.07097,
-   "high": 0.07889,
+   "n": 266,
+   "hit_rate": 0.9323,
+   "raw_value_per_contract": 0.08117,
+   "value_per_contract": 0.07514,
+   "low": 0.07122,
+   "high": 0.07907,
    "action": "normal"
   },
   "taker|total|bun|>80c|3-12h": {
@@ -3963,39 +3963,39 @@
    "action": "normal"
   },
   "taker|total|lal|20-50c|>12h": {
-   "n": 109,
-   "hit_rate": 0.9633,
-   "raw_value_per_contract": 0.14122,
-   "value_per_contract": 0.11855,
-   "low": 0.11241,
-   "high": 0.12469,
+   "n": 110,
+   "hit_rate": 0.9636,
+   "raw_value_per_contract": 0.14127,
+   "value_per_contract": 0.11877,
+   "low": 0.11266,
+   "high": 0.12488,
    "action": "normal"
   },
   "taker|total|lal|50-80c|>12h": {
-   "n": 126,
-   "hit_rate": 0.9683,
-   "raw_value_per_contract": 0.12202,
-   "value_per_contract": 0.10462,
-   "low": 0.09891,
-   "high": 0.11033,
+   "n": 128,
+   "hit_rate": 0.9688,
+   "raw_value_per_contract": 0.12214,
+   "value_per_contract": 0.10496,
+   "low": 0.09929,
+   "high": 0.11062,
    "action": "normal"
   },
   "taker|total|lal|>80c|>12h": {
-   "n": 218,
-   "hit_rate": 0.8394,
-   "raw_value_per_contract": 0.04186,
-   "value_per_contract": 0.03792,
-   "low": 0.03358,
-   "high": 0.04226,
+   "n": 221,
+   "hit_rate": 0.8416,
+   "raw_value_per_contract": 0.04197,
+   "value_per_contract": 0.03807,
+   "low": 0.03376,
+   "high": 0.04238,
    "action": "normal"
   },
   "taker|spread|lal|>80c|>12h": {
-   "n": 84,
+   "n": 85,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
-   "value_per_contract": -0.00096,
-   "low": -0.00795,
-   "high": 0.00603,
+   "value_per_contract": -0.00095,
+   "low": -0.0079,
+   "high": 0.006,
    "action": "normal"
   },
   "taker|spread|sea|>80c|3-12h": {
@@ -4008,57 +4008,57 @@
    "action": "normal"
   },
   "taker|spread|sea|>80c|>12h": {
-   "n": 136,
-   "hit_rate": 0.9706,
-   "raw_value_per_contract": 0.0875,
-   "value_per_contract": 0.07564,
-   "low": 0.06926,
-   "high": 0.08202,
+   "n": 140,
+   "hit_rate": 0.9714,
+   "raw_value_per_contract": 0.08757,
+   "value_per_contract": 0.076,
+   "low": 0.06971,
+   "high": 0.08229,
    "action": "normal"
   },
   "taker|total|sea|20-50c|>12h": {
-   "n": 68,
-   "hit_rate": 0.9706,
-   "raw_value_per_contract": 0.1286,
-   "value_per_contract": 0.09824,
-   "low": 0.09047,
-   "high": 0.10601,
+   "n": 70,
+   "hit_rate": 0.9714,
+   "raw_value_per_contract": 0.12871,
+   "value_per_contract": 0.099,
+   "low": 0.09134,
+   "high": 0.10666,
    "action": "normal"
   },
   "taker|total|sea|50-80c|>12h": {
-   "n": 136,
-   "hit_rate": 0.9706,
-   "raw_value_per_contract": 0.0906,
-   "value_per_contract": 0.07835,
-   "low": 0.07285,
-   "high": 0.08384,
+   "n": 140,
+   "hit_rate": 0.9714,
+   "raw_value_per_contract": 0.09068,
+   "value_per_contract": 0.07872,
+   "low": 0.07331,
+   "high": 0.08414,
    "action": "normal"
   },
   "taker|spread|sea|<20c|>12h": {
-   "n": 68,
-   "hit_rate": 0.9706,
-   "raw_value_per_contract": 0.0626,
-   "value_per_contract": 0.04724,
-   "low": 0.03947,
-   "high": 0.05501,
+   "n": 70,
+   "hit_rate": 0.9714,
+   "raw_value_per_contract": 0.06266,
+   "value_per_contract": 0.04762,
+   "low": 0.03996,
+   "high": 0.05528,
    "action": "normal"
   },
   "taker|total|sea|<20c|>12h": {
-   "n": 136,
-   "hit_rate": 0.9706,
-   "raw_value_per_contract": 0.06037,
-   "value_per_contract": 0.05199,
-   "low": 0.04649,
-   "high": 0.05748,
+   "n": 140,
+   "hit_rate": 0.9714,
+   "raw_value_per_contract": 0.06042,
+   "value_per_contract": 0.05225,
+   "low": 0.04683,
+   "high": 0.05766,
    "action": "normal"
   },
   "taker|total|sea|>80c|>12h": {
-   "n": 68,
-   "hit_rate": 0.9706,
-   "raw_value_per_contract": 0.02134,
-   "value_per_contract": 0.01535,
-   "low": 0.00758,
-   "high": 0.02312,
+   "n": 70,
+   "hit_rate": 0.9714,
+   "raw_value_per_contract": 0.02137,
+   "value_per_contract": 0.01551,
+   "low": 0.00785,
+   "high": 0.02317,
    "action": "normal"
   },
   "taker|spread|lal|50-80c|>12h": {
