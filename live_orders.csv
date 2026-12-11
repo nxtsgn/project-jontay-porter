@@ -222,3 +222,8 @@ ts,mode,sent,action,venue,market,side,price,qty,ok,order_id,detail
 2026-12-11T02:34:15Z,dry_run,0,place,kalshi,KXNBA3PT-26DEC10DENGSW-GSWBPODZIEMSKI2-1,yes,0.8,6.0,1,dry-73,hedge astatc-nba-den-gs-2026-12-10-3pm-brapod-gte1 no <= 0.18
 2026-12-11T02:36:21Z,dry_run,0,cancel,kalshi,KXNBA3PT-26DEC10DENGSW-GSWBPODZIEMSKI2-1,yes,0.8,6.0,1,dry-73,no longer wanted
 2026-12-11T02:38:27Z,dry_run,0,place,kalshi,KXNBAREB-26DEC10MINSAC-SACPACHIUWA9-2,yes,0.88,6.0,1,dry-74,hedge astatc-nba-min-sac-2026-12-10-reb-preach-gte2 no <= 0.1
+2026-12-11T02:39:38Z,dry_run,0,hedge_ioc,polymarket_us,astatc-nba-min-sac-2026-12-10-reb-preach-gte2,no,0.1,6.0,1,,filled 6 @ 0.08 simulated
+2026-12-11T02:39:50Z,dry_run,0,place,kalshi,KXNBAREB-26DEC10MINSAC-SACPACHIUWA9-2,yes,0.88,6.0,1,dry-75,hedge astatc-nba-min-sac-2026-12-10-reb-preach-gte2 no <= 0.1
+2026-12-11T02:40:01Z,dry_run,0,cancel,kalshi,KXNBAREB-26DEC10MINSAC-SACPACHIUWA9-2,yes,0.88,6.0,1,dry-75,hedge moved to 0.17
+2026-12-11T02:40:11Z,dry_run,0,skip,kalshi,KXNBAREB-26DEC10MINSAC-SACPACHIUWA9-2,yes,0.88,6.0,0,,hedge now 0.17: no edge
+2026-12-11T02:40:33Z,dry_run,0,skip,kalshi,KXNBAREB-26DEC10MINSAC-SACPACHIUWA9-2,yes,0.88,6.0,0,,hedge now 0.13: no edge
