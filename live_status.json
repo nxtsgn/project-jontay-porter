@@ -1,9 +1,12 @@
 {
- "at": "2026-12-11T16:19:16Z",
+ "at": "2026-12-11T16:29:28Z",
  "mode": "dry_run",
- "killed": null,
+ "killed": {
+  "reason": "fill on KXNBAREB-26DEC10MINSAC-SACPACHIUWA9-2 still 6 contracts unhedged after 2 min (hedge limit 0.1)",
+  "at": "2026-12-11T16:20:58Z"
+ },
  "resting": 0,
  "unhedged_contracts": 0,
- "note": "",
+ "note": "killed: fill on KXNBAREB-26DEC10MINSAC-SACPACHIUWA9-2 still 6 contracts unhedged after 2 min (hedge limit 0.1)",
  "gate": "rules not approved (config/trading_rules.json approved=false)"
 }
