@@ -31,6 +31,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -77,6 +78,7 @@ CANCELS = PAPER / "maker_cancels.csv"
 # happen, so they are not counted (since 2026-11-21; before, fills were counted from the snapshot time).
 DELAYS = PAPER / "order_delay.csv"  # ts_utc, seconds from snapshot to the trader acting, one row per run
 DEFAULT_DELAY_S = 60
+BOOK_WORKERS = 8  # parallel Polymarket US book reads per collector run
 RECONCILED = PAPER / "hedge_reconciled.csv"  # every simulated hedge replaced by what the Oracle hedger saw live
 RECONCILED_FIELDS = ["reconciled_ts", "placed_ts", "rest_id", "player", "first_fill_ts", "hedger_fill_ts",
                      "seconds_fill_to_hedge", "old_status", "new_status", "old_hedge_px", "new_hedge_px",
@@ -159,8 +161,13 @@ def plan(rows, ts, min_edge=0.01, budget=50.0, max_spread=0.25, max_plans=150, m
     # Top-of-book quotes on Polymarket US are often dust (e.g. 0.07 contracts), so re-price the hedge against the real
     # book for the planned size before keeping a plan: average price for `contracts`, shrinking size to what's there.
     checked, mult = [], max(1.0, float(rule("min_hedge_depth_multiple", 1.0)))
-    for o in sorted(best.values(), key=lambda o: -o["edge_at_plan"])[:max_book_checks]:
-        lv, need, depth, usable = hedge_levels(o), o["contracts"], 0.0, []
+    todo = sorted(best.values(), key=lambda o: -o["edge_at_plan"])[:max_book_checks]
+    # Polymarket US books read 8 at a time: one by one took 20-50 s of a 2-minute collector run (2026-12-11). Kalshi's
+    # trade tape (resolve) stays one at a time: it refuses parallel reads (HTTP 429 on 25 of 30 at 3 workers).
+    with ThreadPoolExecutor(max_workers=BOOK_WORKERS) as pool:
+        books = list(pool.map(hedge_levels, todo))
+    for o, lv in zip(todo, books):
+        need, depth, usable = o["contracts"], 0.0, []
         mk = kalshi_maker_fee(o["rest_id"], o["rest_px"], need) / need  # Kalshi maker fee per contract
         for px, qty in lv:  # profitable depth, up to mult x what we'd order
             if 1 - o["rest_px"] - px - o["hedge_fee_coef"] * px * (1 - px) - mk < min_edge or depth >= need * mult:
