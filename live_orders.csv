@@ -211,3 +211,7 @@ ts,mode,sent,action,venue,market,side,price,qty,ok,order_id,detail
 2026-12-11T01:34:01Z,dry_run,0,skip,kalshi,KXNCAAMBSPREAD-26DEC11TENNPUR-PUR18,no,0.87,12.0,0,,hedge now 0.13: no edge
 2026-12-11T01:34:22Z,dry_run,0,place,kalshi,KXNCAAMBSPREAD-26DEC11TENNPUR-PUR18,no,0.87,12.0,1,dry-68,hedge asc-cbb-tenn-pur-2026-12-11-pos-17pt5 no <= 0.1
 2026-12-11T01:35:05Z,dry_run,0,cancel,kalshi,KXNCAAMBSPREAD-26DEC11TENNPUR-PUR18,no,0.87,12.0,1,dry-68,no longer wanted
+2026-12-11T01:49:48Z,dry_run,0,place,kalshi,KXNBA3PT-26DEC10OKCPHX-PHXJGOODWIN23-2,no,0.43,11.0,1,dry-69,hedge astatc-nba-okc-pho-2026-12-10-3pm-jorgoo-gte2 yes <= 0.5
+2026-12-11T01:49:48Z,dry_run,0,place,kalshi,KXNBA3PT-26DEC10OKCPHX-PHXJGOODWIN23-2,yes,0.41,10.0,1,dry-70,hedge astatc-nba-okc-pho-2026-12-10-3pm-jorgoo-gte2 no <= 0.58
+2026-12-11T01:50:08Z,dry_run,0,cancel,kalshi,KXNBA3PT-26DEC10OKCPHX-PHXJGOODWIN23-2,no,0.43,11.0,1,dry-69,replace/expiry/start
+2026-12-11T01:50:08Z,dry_run,0,cancel,kalshi,KXNBA3PT-26DEC10OKCPHX-PHXJGOODWIN23-2,yes,0.41,10.0,1,dry-70,replace/expiry/start
