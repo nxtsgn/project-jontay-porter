@@ -1,117 +1,114 @@
 {
- "day": "2026-12-10",
+ "day": "2026-12-11",
  "utc_window": [
-  "2026-12-10T07:00:00Z",
-  "2026-12-11T07:00:00Z"
+  "2026-12-11T07:00:00Z",
+  "2026-12-12T07:00:00Z"
  ],
- "as_of": "2026-12-11T16:31:59Z",
+ "as_of": "2026-12-12T16:32:07Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 1155,
-   "fills": 1,
-   "unhedged_fills": 1,
-   "open_leftovers": 0,
-   "value_usd": 0.29
-  },
-  "skipped_at_trader_size": {
-   "plans": 3955,
+   "plans": 150,
    "fills": 0,
    "unhedged_fills": 0,
    "open_leftovers": 0,
    "value_usd": 0.0
   },
+  "skipped_at_trader_size": {
+   "plans": 13223,
+   "fills": 4,
+   "unhedged_fills": 0,
+   "open_leftovers": 0,
+   "value_usd": 2.08
+  },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 1.45,
-  "skipping_saved_usd": -0.0,
+  "full_size_all_plans_usd": 9.97,
+  "skipping_saved_usd": -2.08,
   "by_kind": {
    "moneyline": {
-    "taken_usd": 0.0,
-    "skipped_usd": 0.0,
-    "fills": 0
+    "taken_usd": 0,
+    "skipped_usd": 0.06,
+    "fills": 1
    },
    "prop": {
-    "taken_usd": 0.29,
-    "skipped_usd": 0.0,
+    "taken_usd": 0.0,
+    "skipped_usd": 0.12,
     "fills": 1
    },
    "spread": {
     "taken_usd": 0.0,
-    "skipped_usd": 0.0,
-    "fills": 0
+    "skipped_usd": 0.28,
+    "fills": 1
    },
    "total": {
     "taken_usd": 0.0,
-    "skipped_usd": 0.0,
-    "fills": 0
+    "skipped_usd": 1.62,
+    "fills": 1
    }
   }
  },
  "ranking": {
   "used (the trader's actual picks)": {
-   "value_usd": 0.29,
-   "picks": 1155,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 150,
+   "fills": 0
   },
   "biggest edge first": {
-   "value_usd": 0.29,
-   "picks": 1251,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2243,
+   "fills": 0
   },
   "edge per dollar tied up": {
-   "value_usd": 0.29,
-   "picks": 1757,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2361,
+   "fills": 0
   },
   "edge + learner score (the trader's formula)": {
-   "value_usd": 0.29,
-   "picks": 1230,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2241,
+   "fills": 0
   },
   "perfect hindsight (ceiling)": {
-   "value_usd": 0.29,
-   "picks": 1251,
-   "fills": 1
+   "value_usd": 0.0,
+   "picks": 2243,
+   "fills": 0
   }
  },
  "hedger": {
   "health_now": {
-   "last_sync_ok": "2026-12-11T16:29:42Z",
+   "last_sync_ok": "2026-12-12T16:30:55Z",
    "hours_since_sync": 0.0,
    "blind": false
   },
-  "fills_seen": 1,
-  "picked_by_trader": 1,
-  "median_seconds_fill_to_hedge": 5.0,
-  "late_fills_excluded_from_speed": 0,
+  "fills_seen": 11,
+  "picked_by_trader": 0,
+  "median_seconds_fill_to_hedge": 2.0,
+  "late_fills_excluded_from_speed": 2,
   "fully_hedged_share": 1.0,
-  "locked_usd": 0.21,
+  "locked_usd": 13.09,
   "same_fill_vs_5min_sim": {
-   "pairs": 1,
+   "pairs": 4,
    "fast_hedged_share": 1.0,
-   "sim_hedged_share": 0.4
+   "sim_hedged_share": 1.0
   }
  },
  "reverse": {
-  "plans": 51973,
-  "fills": 7,
-  "contracts_filled": 56.96,
-  "locked_usd": 1.11,
+  "plans": 48074,
+  "fills": 2,
+  "contracts_filled": 31.31,
+  "locked_usd": 0.46,
   "unhedged_contracts": 0.0,
   "unhedged_worst_case_usd": -0.0,
-  "conservative_usd": 1.11,
-  "hedged": 7,
+  "conservative_usd": 0.46,
+  "hedged": 2,
   "PARTIAL": 0,
   "UNHEDGED": 0,
-  "median_seconds_fill_to_hedge": 0,
+  "median_seconds_fill_to_hedge": 1,
   "by_sport": {
-   "nba": 1,
-   "cbb": 3,
-   "nfl": 1,
    "wcbb": 2
   },
   "accounting": "Polymarket US maker rebate not counted; Kalshi taker fee rounded up per order; unhedged contracts counted as lost",
   "since_start": {
-   "plans": 95689,
+   "plans": 123071,
    "fills": 16,
    "contracts_filled": 91.23,
    "locked_usd": 1.57,
@@ -121,83 +118,119 @@
   }
  },
  "reconcile": {
-  "both_saw": 1,
+  "both_saw": 4,
   "sim_only": 0,
   "sim_only_within_90s_of_plan": 0,
-  "hedger_only": 0,
+  "hedger_only": 1,
   "hedger_only_late": 0,
   "status_changed_by_hedger": 0,
-  "reconciled_usd_change": 0,
+  "reconciled_usd_change": 3.15,
   "examples": []
  },
  "gaps": {
-  "gaps": 879,
-  "too_good_to_be_real": 9,
-  "median_seconds": 318,
-  "lasted_30s_plus": 778,
-  "catchable": 0,
-  "catchable_value_usd": 0
+  "gaps": 669,
+  "too_good_to_be_real": 60,
+  "median_seconds": 320,
+  "lasted_30s_plus": 513,
+  "catchable": 159,
+  "catchable_value_usd": 186.72
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-12-10T07:00:00Z",
-  "groups": 162,
-  "predicted_c_per_contract": -0.031,
+  "model_trained_on_outcomes_before": "2026-12-11T07:00:00Z",
+  "groups": 174,
+  "predicted_c_per_contract": -0.003,
   "actual_c_per_contract": 0.001,
-  "rank_correlation": -0.021,
+  "rank_correlation": -0.004,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.135,
-    "actual_c": 0.005,
-    "plans": 1022,
-    "fills": 1
+    "predicted_c": -0.015,
+    "actual_c": 0.001,
+    "plans": 2674,
+    "fills": 2
    },
    {
-    "predicted_c": -0.023,
+    "predicted_c": -0.001,
     "actual_c": 0.0,
-    "plans": 1022,
+    "plans": 2675,
     "fills": 0
    },
    {
     "predicted_c": -0.0,
-    "actual_c": 0.0,
-    "plans": 1022,
-    "fills": 0
+    "actual_c": 0.003,
+    "plans": 2674,
+    "fills": 1
    },
    {
     "predicted_c": 0.0,
     "actual_c": 0.0,
-    "plans": 1022,
+    "plans": 2675,
     "fills": 0
    },
    {
-    "predicted_c": 0.005,
+    "predicted_c": 0.001,
     "actual_c": 0.0,
-    "plans": 1022,
-    "fills": 0
+    "plans": 2675,
+    "fills": 1
    }
   ],
   "plans_in_skip_groups": 0,
   "skip_groups_actual_usd": 0
  },
- "orders_pulled_hedge_moved": 1,
+ "orders_pulled_hedge_moved": 0,
  "notable_fills": [
   {
-   "player_or_game": "Precious Achiuwa",
-   "market": "rebounds",
-   "sport": "nba",
-   "taken": true,
-   "status": "PARTIAL",
-   "contracts": 6.0,
-   "value_usd": 0.29
+   "player_or_game": "West Virginia vs Villanova",
+   "market": "margin",
+   "sport": "wcbb",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 5,
+   "value_usd": 0.06
   },
   {
-   "player_or_game": "Precious Achiuwa",
-   "market": "rebounds",
-   "sport": "nba",
-   "taken": true,
-   "status": "PARTIAL",
-   "contracts": 6.0,
-   "value_usd": 0.29
+   "player_or_game": "Raheim Sanders",
+   "market": "rush_yds",
+   "sport": "nfl",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 8,
+   "value_usd": 0.12
+  },
+  {
+   "player_or_game": "Real Madrid vs Osasuna",
+   "market": "margin",
+   "sport": "lal",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 22,
+   "value_usd": 0.28
+  },
+  {
+   "player_or_game": "Raheim Sanders",
+   "market": "rush_yds",
+   "sport": "nfl",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 8,
+   "value_usd": 0.12
+  },
+  {
+   "player_or_game": "Real Madrid vs Osasuna",
+   "market": "margin",
+   "sport": "lal",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 22,
+   "value_usd": 0.28
+  },
+  {
+   "player_or_game": "Real Madrid vs Osasuna",
+   "market": "totals",
+   "sport": "lal",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 24,
+   "value_usd": 1.62
   }
  ],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
