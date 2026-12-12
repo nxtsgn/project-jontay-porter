@@ -47,13 +47,21 @@ jobs:
         run: |
           git config user.name "price-bot"
           git config user.email "price-bot@users.noreply.github.com"
+          # GitHub refuses any file over 100 MiB (taker_candidates.csv hit it 2026-12-12 and every push failed for ~13 h):
+          # old rows of the big logs move to data/paper/archive/<log>/<day>.csv.gz, then nothing too big may be committed
+          python scripts/paper_store.py rotate
+          python scripts/paper_store.py check
           git add --sparse data/prices data/paper   # code from main is never staged (it was unpacked, not checked out)
           git diff --cached --quiet && exit 0
           git commit -m "prices $(date -u +%FT%TZ)"
           # retry: a brief GitHub hiccup on push used to fail the run and lose that snapshot (2026-11-16 03:40 UTC)
           for i in 1 2 3 4; do
-            git push && exit 0
+            git push 2> push.err && exit 0
+            cat push.err
+            if grep -qE "GH001|Large files detected|pre-receive hook declined" push.err; then
+              echo "::error::GitHub refused the push (file too large); retrying cannot fix it"; exit 1
+            fi
             echo "push failed (try $i); retrying"; sleep $((i * 10))
-            git fetch -q --depth 50 origin price-data && git rebase -q origin/price-data || true
+            git fetch -q --depth 50 origin price-data && git rebase -q --autostash origin/price-data || git rebase --abort || true
           done
           exit 1

@@ -22,6 +22,9 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import paper_store  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 PAPER = ROOT / "data" / "paper"
 EXPECTED_PER_DAY = 720  # runs: cron-job.org fires every 2 minutes (every 5 until 2026-11-17, every 3 until 2026-11-19)
@@ -37,8 +40,7 @@ def ts(s):
 
 
 def read(name):
-    p = PAPER / name
-    return list(csv.DictReader(p.open())) if p.exists() else []
+    return paper_store.read_rows(PAPER / name)  # live file + archived days
 
 
 def f(x):

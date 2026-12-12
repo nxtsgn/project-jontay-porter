@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import paper_store  # noqa: E402
 
 
 START = {"kalshi": 50.0, "polymarket_us": 50.0}
@@ -97,8 +98,7 @@ def _f(x):
 
 
 def _read(d, name):
-    p = d / "paper" / name
-    return list(csv.DictReader(p.open())) if p.exists() else []
+    return paper_store.read_rows(d / "paper" / name)  # live file + archived days
 
 
 def _write(out, name, rows, fields):

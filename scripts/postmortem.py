@@ -41,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import learn  # noqa: E402
+import paper_store  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "postmortem"
@@ -58,11 +59,7 @@ def f(x, d=0.0):
 
 
 def read_csv(path):
-    p = Path(path)
-    if not p.exists():
-        return []
-    with p.open() as fh:
-        return list(csv.DictReader(fh))
+    return paper_store.read_rows(path)  # live file + archived days for the rotated logs
 
 
 def hedger_csv(name, hedger_dir=None):

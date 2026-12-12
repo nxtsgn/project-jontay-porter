@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import learn  # noqa: E402
+import paper_store  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAPER = ROOT / "data" / "paper"
@@ -25,8 +26,7 @@ MIN_DAYS_FOR_RATE, MIN_FILLS_FOR_RATE = 14, 30
 
 
 def _read(name):
-    p = PAPER / name
-    return list(csv.DictReader(p.open())) if p.exists() else []
+    return paper_store.read_rows(PAPER / name)  # live file + archived days
 
 
 def _f(x):

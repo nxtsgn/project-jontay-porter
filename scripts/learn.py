@@ -27,6 +27,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+import paper_store
+
 ROOT = Path(__file__).resolve().parent.parent
 PAPER = ROOT / "data" / "paper"
 MAX_PLAUSIBLE_EDGE = 0.15  # $/contract; bigger 'profits' are bad quotes (see trading_rules.json per_hedge)
@@ -88,7 +90,7 @@ def taker_groups(o):
 
 
 def _read(path):
-    return list(csv.DictReader(path.open())) if path.exists() else []
+    return paper_store.read_rows(path)  # live file + archived days
 
 
 # ------------------------------------------------------------------------------------------------------ samples

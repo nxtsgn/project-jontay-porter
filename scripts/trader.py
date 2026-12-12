@@ -35,6 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import learn  # noqa: E402
+import paper_store  # noqa: E402
 import venues  # noqa: E402
 from find_arbs import f, fee, kalshi_maker_fee  # noqa: E402
 from learn import market_kind  # noqa: E402
@@ -152,7 +153,7 @@ def _ts(s):
 
 
 def _read(path):
-    return list(csv.DictReader(path.open())) if path.exists() else []
+    return paper_store.read_rows(path)  # live file + archived days
 
 
 def _write(path, fields, rows, mode="a"):
@@ -176,12 +177,10 @@ def rules_pnl(now, outcomes=None):
     open_risk). Resting orders: hedged contracts count once the game is over; unhedged ones count when they settle and,
     until then, as a total loss (open_risk). Instant hedges: graded ledger P&L. Same rules as the dashboard."""
     chosen = {}
-    if ORDERS.exists():
-        with ORDERS.open() as fh:
-            for r in csv.DictReader(fh):
-                if r["strategy"] == "maker" and r["leg"] == "rest":
-                    _, rid, side, hid = r["hedge_key"].split("|")
-                    chosen[(r["ts_utc"], rid, side, hid)] = float(json.loads(r["payload"])["count"])
+    for r in _read(ORDERS):
+        if r["strategy"] == "maker" and r["leg"] == "rest":
+            _, rid, side, hid = r["hedge_key"].split("|")
+            chosen[(r["ts_utc"], rid, side, hid)] = float(json.loads(r["payload"])["count"])
     bags = {(b["placed_ts"], b["rest_id"]): f(b["bag_pnl"]) for b in _read(MAKER_BAGS)}
     today = now.strftime("%Y-%m-%d")
     total = day = risk = 0.0
