@@ -193,6 +193,16 @@ class Hedging(Base):
         self.assertEqual(self.r.book[("kalshi", "KXTEST-0")], 4)
         self.assertEqual(self.r.book[("polymarket_us", "slug-0")], -4)
 
+    def test_hedged_fill_is_not_hedged_again_after_restart(self):
+        self.r.sync()
+        self.fill(next(iter(self.k.orders)), 4)
+        self.r.poll_fills()
+        self.r = self.make()  # restart right after a hedge that filled at once
+        self.assertEqual(self.r.pending, [])
+        self.assertEqual(self.r.book[("polymarket_us", "slug-0")], -4)
+        self.r.hedge_pending()
+        self.assertEqual(len(self.p.calls), 1)
+
     def test_partial_hedge_retried_then_kill_after_limit(self):
         self.r.sync()
         oid = next(iter(self.k.orders))

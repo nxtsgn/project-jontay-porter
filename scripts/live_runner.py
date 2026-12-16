@@ -665,6 +665,7 @@ class Runner:
 
     def finish(self, x, now, status):
         self.pending.remove(x)
+        self.save()  # at once: a fill hedged in the same pass was left "pending" on disk, so a restart hedged it again
         o, f = x["o"], x["fill"]
         avg = x["spend"] / x["got"] if x["got"] else None
         locked = (1 - f["px"] - avg) * x["got"] - x["pfee"] - f["fee"] * (x["got"] / f["qty"]) if x["got"] else -f["fee"]
