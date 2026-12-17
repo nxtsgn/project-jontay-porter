@@ -2365,3 +2365,115 @@ ts,mode,sent,action,venue,market,side,price,qty,ok,order_id,detail
 2026-12-17T09:57:33Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $52.09 needed for hedges
 2026-12-17T09:57:33Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $52.67 needed for hedges
 2026-12-17T09:57:33Z,dry_run,0,skip,kalshi,KXNFLPASSTDS-26DEC17SFLAC-SFBPURDY13-4,yes,0.02,6.0,0,,Polymarket US buying power $50.00 < $52.11 needed for hedges
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA24,yes,0.26,16.0,1,dry-501,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA22,yes,0.29,17.0,1,dry-502,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-10,no,0.75,7.0,1,dry-503,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACQJOHNSTON1-4,yes,0.26,8.0,1,dry-504,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-60,yes,0.44,11.0,1,dry-505,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNCAAWBGAME-26DEC17SHSUTXAM-TXAM,yes,0.69,15.0,1,dry-506,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNFLRSHYDS-26DEC17SFLAC-LACJHERBERT10-30,yes,0.3,9.0,1,dry-507,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-11,no,0.78,7.0,1,dry-508,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFGKITTLE85-50,no,0.35,3.0,1,dry-509,replace/expiry/start
+2026-12-17T09:57:53Z,dry_run,0,place,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA24,yes,0.26,16.0,1,dry-511,hedge asc-cfb-cin-ala-2026-12-18-pos-23pt5 yes <= 0.7
+2026-12-17T09:57:54Z,dry_run,0,place,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA22,yes,0.29,17.0,1,dry-512,hedge asc-cfb-cin-ala-2026-12-18-pos-21pt5 yes <= 0.67
+2026-12-17T09:57:54Z,dry_run,0,place,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-10,no,0.75,7.0,1,dry-513,hedge astatc-nfl-sf-lac-2026-12-17-rec-ladmcc-gte9 yes <= 0.16
+2026-12-17T09:57:54Z,dry_run,0,place,kalshi,KXNFLREC-26DEC17SFLAC-LACQJOHNSTON1-4,yes,0.26,8.0,1,dry-514,hedge astatc-nfl-sf-lac-2026-12-17-rec-quejoh-gte4 no <= 0.67
+2026-12-17T09:57:54Z,dry_run,0,place,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-60,yes,0.44,11.0,1,dry-515,hedge astatc-nfl-sf-lac-2026-12-17-ryd-chrmcc-gte60 no <= 0.49
+2026-12-17T09:57:54Z,dry_run,0,place,kalshi,KXNCAAWBGAME-26DEC17SHSUTXAM-TXAM,yes,0.69,15.0,1,dry-516,hedge aec-wcbb-smho-txam-2026-12-17 yes <= 0.25
+2026-12-17T09:57:54Z,dry_run,0,place,kalshi,KXNFLRSHYDS-26DEC17SFLAC-LACJHERBERT10-30,yes,0.3,9.0,1,dry-517,hedge astatc-nfl-sf-lac-2026-12-17-ryd-jusher-gte30 no <= 0.64
+2026-12-17T09:57:54Z,dry_run,0,place,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-11,no,0.78,7.0,1,dry-518,hedge astatc-nfl-sf-lac-2026-12-17-rec-ladmcc-gte9 yes <= 0.16
+2026-12-17T09:57:54Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $50.29 needed for hedges
+2026-12-17T09:57:54Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $50.87 needed for hedges
+2026-12-17T09:57:54Z,dry_run,0,place,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFGKITTLE85-50,no,0.35,3.0,1,dry-519,hedge astatc-nfl-sf-lac-2026-12-17-recyd-geokit-gte50 yes <= 0.6
+2026-12-17T09:57:54Z,dry_run,0,skip,kalshi,KXNFLPASSTDS-26DEC17SFLAC-SFBPURDY13-4,yes,0.02,6.0,0,,Polymarket US buying power $50.00 < $52.11 needed for hedges
+2026-12-17T09:58:15Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $52.09 needed for hedges
+2026-12-17T09:58:15Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $52.67 needed for hedges
+2026-12-17T09:58:15Z,dry_run,0,skip,kalshi,KXNFLPASSTDS-26DEC17SFLAC-SFBPURDY13-4,yes,0.02,6.0,0,,Polymarket US buying power $50.00 < $52.11 needed for hedges
+2026-12-17T09:58:36Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $52.09 needed for hedges
+2026-12-17T09:58:36Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $52.67 needed for hedges
+2026-12-17T09:58:36Z,dry_run,0,skip,kalshi,KXNFLPASSTDS-26DEC17SFLAC-SFBPURDY13-4,yes,0.02,6.0,0,,Polymarket US buying power $50.00 < $52.11 needed for hedges
+2026-12-17T09:58:56Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $52.09 needed for hedges
+2026-12-17T09:58:57Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $52.67 needed for hedges
+2026-12-17T09:58:57Z,dry_run,0,skip,kalshi,KXNFLPASSTDS-26DEC17SFLAC-SFBPURDY13-4,yes,0.02,6.0,0,,Polymarket US buying power $50.00 < $52.11 needed for hedges
+2026-12-17T09:59:17Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $52.09 needed for hedges
+2026-12-17T09:59:18Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $52.67 needed for hedges
+2026-12-17T09:59:18Z,dry_run,0,skip,kalshi,KXNFLPASSTDS-26DEC17SFLAC-SFBPURDY13-4,yes,0.02,6.0,0,,Polymarket US buying power $50.00 < $52.11 needed for hedges
+2026-12-17T09:59:38Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $52.09 needed for hedges
+2026-12-17T09:59:39Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $52.67 needed for hedges
+2026-12-17T09:59:39Z,dry_run,0,skip,kalshi,KXNFLPASSTDS-26DEC17SFLAC-SFBPURDY13-4,yes,0.02,6.0,0,,Polymarket US buying power $50.00 < $52.11 needed for hedges
+2026-12-17T10:00:00Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-11,no,0.78,7.0,1,dry-518,replace/expiry/start
+2026-12-17T10:00:00Z,dry_run,0,place,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-11,no,0.77,7.0,1,dry-520,hedge astatc-nfl-sf-lac-2026-12-17-rec-ladmcc-gte9 yes <= 0.16
+2026-12-17T10:00:00Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $52.09 needed for hedges
+2026-12-17T10:00:00Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $52.67 needed for hedges
+2026-12-17T10:00:00Z,dry_run,0,place,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFGKITTLE85-30,no,0.06,3.0,1,dry-521,hedge astatc-nfl-sf-lac-2026-12-17-recyd-geokit-gte30 yes <= 0.81
+2026-12-17T10:00:21Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $54.52 needed for hedges
+2026-12-17T10:00:21Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $55.10 needed for hedges
+2026-12-17T10:00:41Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $54.52 needed for hedges
+2026-12-17T10:00:42Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $55.10 needed for hedges
+2026-12-17T10:01:02Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $54.52 needed for hedges
+2026-12-17T10:01:03Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $55.10 needed for hedges
+2026-12-17T10:01:24Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $54.52 needed for hedges
+2026-12-17T10:01:24Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $55.10 needed for hedges
+2026-12-17T10:01:44Z,dry_run,0,skip,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-70,yes,0.3,8.0,0,,Polymarket US buying power $50.00 < $54.52 needed for hedges
+2026-12-17T10:01:45Z,dry_run,0,skip,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA8,yes,0.62,17.0,0,,Polymarket US buying power $50.00 < $55.10 needed for hedges
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA24,yes,0.26,16.0,1,dry-511,no longer wanted
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNCAAFSPREAD-26DEC18CINALA-ALA22,yes,0.29,17.0,1,dry-512,no longer wanted
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-10,no,0.75,7.0,1,dry-513,replace/expiry/start
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACQJOHNSTON1-4,yes,0.26,8.0,1,dry-514,no longer wanted
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNFLRSHYDS-26DEC17SFLAC-SFCMCCAFFREY23-60,yes,0.44,11.0,1,dry-515,no longer wanted
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNCAAWBGAME-26DEC17SHSUTXAM-TXAM,yes,0.69,15.0,1,dry-516,replace/expiry/start
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNFLRSHYDS-26DEC17SFLAC-LACJHERBERT10-30,yes,0.3,9.0,1,dry-517,no longer wanted
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFGKITTLE85-50,no,0.35,3.0,1,dry-519,replace/expiry/start
+2026-12-17T10:02:07Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-11,no,0.77,7.0,1,dry-520,replace/expiry/start
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNFLPASSYDS-26DEC17SFLAC-SFBPURDY13-275,yes,0.32,9.0,1,dry-522,hedge astatc-nfl-sf-lac-2026-12-17-pyd-bropur-gte275 no <= 0.6
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-10,no,0.77,7.0,1,dry-523,hedge astatc-nfl-sf-lac-2026-12-17-rec-ladmcc-gte9 yes <= 0.16
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNCAAWBGAME-26DEC17SHSUTXAM-TXAM,yes,0.7,15.0,1,dry-524,hedge aec-wcbb-smho-txam-2026-12-17 yes <= 0.25
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-11,no,0.78,7.0,1,dry-525,hedge astatc-nfl-sf-lac-2026-12-17-rec-ladmcc-gte9 yes <= 0.16
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFGKITTLE85-50,no,0.35,9.0,1,dry-526,hedge astatc-nfl-sf-lac-2026-12-17-recyd-geokit-gte50 yes <= 0.6
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNFLRECYDS-26DEC17SFLAC-LACDNJOKU83-25,yes,0.32,9.0,1,dry-527,hedge astatc-nfl-sf-lac-2026-12-17-recyd-davnjo-gte25 no <= 0.64
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFKALLEN10-40,yes,0.37,9.0,1,dry-528,hedge astatc-nfl-sf-lac-2026-12-17-recyd-keeall-gte40 no <= 0.59
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNBAPTS-26DEC17PORIND-PORDAVDIJA8-25,yes,0.39,11.0,1,dry-529,hedge astatc-nba-por-ind-2026-12-17-pts-denavd-gte25 no <= 0.49
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNCAAWBGAME-26DEC18AFAPEPP-PEPP,yes,0.65,16.0,1,dry-530,hedge aec-wcbb-airf-pepp-2026-12-18 yes <= 0.32
+2026-12-17T10:02:07Z,dry_run,0,place,kalshi,KXNBAPRA-26DEC17ATLDEN-DENCJOHNSON23-15,yes,0.49,11.0,1,dry-531,hedge astatc-nba-atl-den-2026-12-17-pra-camjoh-gte15 no <= 0.4
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFGKITTLE85-30,no,0.06,3.0,1,dry-521,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNFLPASSYDS-26DEC17SFLAC-SFBPURDY13-275,yes,0.32,9.0,1,dry-522,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-10,no,0.77,7.0,1,dry-523,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNCAAWBGAME-26DEC17SHSUTXAM-TXAM,yes,0.7,15.0,1,dry-524,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNFLREC-26DEC17SFLAC-LACLMCCONKEY15-11,no,0.78,7.0,1,dry-525,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFGKITTLE85-50,no,0.35,9.0,1,dry-526,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC17SFLAC-LACDNJOKU83-25,yes,0.32,9.0,1,dry-527,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNFLRECYDS-26DEC17SFLAC-SFKALLEN10-40,yes,0.37,9.0,1,dry-528,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNBAPTS-26DEC17PORIND-PORDAVDIJA8-25,yes,0.39,11.0,1,dry-529,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNCAAWBGAME-26DEC18AFAPEPP-PEPP,yes,0.65,16.0,1,dry-530,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,cancel,kalshi,KXNBAPRA-26DEC17ATLDEN-DENCJOHNSON23-15,yes,0.49,11.0,1,dry-531,no longer wanted
+2026-12-17T10:04:33Z,dry_run,0,place,kalshi,KXNCAAWBGAME-26DEC18GWNW-GW,no,0.63,17.0,1,dry-532,hedge aec-wcbb-geows-nw-2026-12-18 yes <= 0.35
+2026-12-17T10:04:33Z,dry_run,0,place,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-NEV,yes,0.2,15.0,1,dry-533,hedge aec-wcbb-nevada-pacfc-2026-12-18 no <= 0.74
+2026-12-17T10:04:33Z,dry_run,0,place,kalshi,KXNCAAWBGAME-26DEC19BALLSF-BALL,yes,0.4,20.0,1,dry-534,hedge aec-wcbb-sf-ballst-2026-12-19 yes <= 0.56
+2026-12-17T10:04:33Z,dry_run,0,place,kalshi,KXNCAAWBGAME-26DEC19BALLSF-BALL,no,0.44,21.0,1,dry-535,hedge aec-wcbb-sf-ballst-2026-12-19 no <= 0.53
+2026-12-17T10:04:33Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18PRSTSEA-PRST,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $50.30 needed for hedges
+2026-12-17T10:04:33Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18AFAPEPP-AFA,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $50.30 needed for hedges
+2026-12-17T10:04:33Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-PAC,no,0.25,15.0,0,,Polymarket US buying power $50.00 < $50.48 needed for hedges
+2026-12-17T10:04:33Z,dry_run,0,place,kalshi,KXNBAAST-26DEC17DALPHI-DALNMARSHALL3-4,yes,0.37,9.0,1,dry-536,hedge astatc-nba-dal-phi-2026-12-17-ast-najmar-gte4 no <= 0.62
+2026-12-17T10:04:33Z,dry_run,0,place,kalshi,KXNHLSPREAD-26DEC18DETPHI-PHI3,no,0.73,14.0,1,dry-537,hedge asc-nhl-det-phi-2026-12-18-pos-2pt5 no <= 0.26
+2026-12-17T10:04:54Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18PRSTSEA-PRST,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:04:54Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18AFAPEPP-AFA,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:04:54Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-PAC,no,0.25,15.0,0,,Polymarket US buying power $50.00 < $59.70 needed for hedges
+2026-12-17T10:05:15Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18PRSTSEA-PRST,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:05:15Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18AFAPEPP-AFA,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:05:15Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-PAC,no,0.25,15.0,0,,Polymarket US buying power $50.00 < $59.70 needed for hedges
+2026-12-17T10:05:36Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18PRSTSEA-PRST,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:05:36Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18AFAPEPP-AFA,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:05:36Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-PAC,no,0.25,15.0,0,,Polymarket US buying power $50.00 < $59.70 needed for hedges
+2026-12-17T10:05:57Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18PRSTSEA-PRST,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:05:57Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18AFAPEPP-AFA,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:05:57Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-PAC,no,0.25,15.0,0,,Polymarket US buying power $50.00 < $59.70 needed for hedges
+2026-12-17T10:06:18Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18PRSTSEA-PRST,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:06:18Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18AFAPEPP-AFA,yes,0.2,14.0,0,,Polymarket US buying power $50.00 < $59.52 needed for hedges
+2026-12-17T10:06:18Z,dry_run,0,skip,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-PAC,no,0.25,15.0,0,,Polymarket US buying power $50.00 < $59.70 needed for hedges
+2026-12-17T10:06:39Z,dry_run,0,cancel,kalshi,KXNCAAWBGAME-26DEC18GWNW-GW,no,0.63,17.0,1,dry-532,no longer wanted
+2026-12-17T10:06:39Z,dry_run,0,cancel,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-NEV,yes,0.2,15.0,1,dry-533,no longer wanted
+2026-12-17T10:06:39Z,dry_run,0,cancel,kalshi,KXNCAAWBGAME-26DEC19BALLSF-BALL,yes,0.4,20.0,1,dry-534,no longer wanted
+2026-12-17T10:06:39Z,dry_run,0,cancel,kalshi,KXNCAAWBGAME-26DEC19BALLSF-BALL,no,0.44,21.0,1,dry-535,no longer wanted
+2026-12-17T10:06:39Z,dry_run,0,cancel,kalshi,KXNBAAST-26DEC17DALPHI-DALNMARSHALL3-4,yes,0.37,9.0,1,dry-536,no longer wanted
+2026-12-17T10:06:39Z,dry_run,0,cancel,kalshi,KXNHLSPREAD-26DEC18DETPHI-PHI3,no,0.73,14.0,1,dry-537,no longer wanted
+2026-12-17T10:06:39Z,dry_run,0,place,kalshi,KXNCAAWBGAME-26DEC18NEVPAC-PAC,no,0.25,15.0,1,dry-538,hedge aec-wcbb-nevada-pacfc-2026-12-18 no <= 0.74
