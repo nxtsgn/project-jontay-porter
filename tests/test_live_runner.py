@@ -584,6 +584,27 @@ class Private(unittest.TestCase):
             self.assertEqual(files, ["status.json"])
             self.assertTrue((d / "live_fills.csv").exists())  # still on the server
 
+    def test_private_copy_keeps_one_commit_and_skips_state(self):
+        import hedger
+        with tempfile.TemporaryDirectory() as t:
+            d, remote, repo = Path(t) / "d", Path(t) / "r", Path(t) / "p"
+            d.mkdir()
+            (d / "live_state.json").write_text("{}")
+            (d / "live_status.json").write_text("1")
+            hedger.push_private(d, repo)  # not set up: does nothing
+            self.assertFalse(repo.exists())
+            hedger.git("init", "-q", "--bare", str(remote), cwd=t)
+            hedger.git("init", "-q", str(repo), cwd=t)
+            for k, v in (("user.name", "t"), ("user.email", "t@t")):
+                hedger.git("config", k, v, cwd=repo)
+            hedger.git("remote", "add", "origin", str(remote), cwd=repo)
+            for text in ("1", "2", "2"):
+                (d / "live_status.json").write_text(text)
+                hedger.push_private(d, repo)
+            self.assertEqual(hedger.git("ls-tree", "--name-only", "main", cwd=remote).stdout.split(), ["live_status.json"])
+            self.assertEqual(hedger.git("show", "main:live_status.json", cwd=remote).stdout, "2")
+            self.assertEqual(hedger.git("rev-list", "--count", "main", cwd=remote).stdout.strip(), "1")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,6 +32,7 @@ import csv
 import io
 import json
 import math
+import shutil
 import subprocess
 import sys
 import time
@@ -309,6 +310,28 @@ class Hedger:
                 print(f"WARN push failed: {r.stderr.strip()[:200]}", file=sys.stderr)
 
 
+def push_private(data_dir, repo=None):
+    """Copy the live bot's logs to the PRIVATE repo (jontay-live-logs) that the cloud dashboard refresh reads.
+    Off until ~/live-logs is a git checkout of it. One commit, amended each time, so the repo stays small."""
+    repo = Path(repo or PRIVATE_REPO)
+    if not (repo / ".git").exists():
+        return
+    for name in SHARED_PRIVATELY:
+        if (Path(data_dir) / name).exists():
+            shutil.copyfile(Path(data_dir) / name, repo / name)
+    git("add", "-A", cwd=repo)
+    first = git("rev-parse", "-q", "--verify", "HEAD", cwd=repo).returncode != 0
+    if not first and git("diff", "--cached", "--quiet", cwd=repo).returncode == 0 and \
+            git("rev-parse", "HEAD", cwd=repo).stdout == git("rev-parse", "-q", "--verify", "origin/main", cwd=repo).stdout:
+        return
+    git("commit", "-qm", f"live logs {now_iso()}", *([] if first else ["--amend"]), cwd=repo)
+    r = git("push", "-q", "--force", "origin", "HEAD:main", cwd=repo)
+    if r.returncode != 0:
+        print(f"WARN private push failed: {r.stderr.strip()[:200]}", file=sys.stderr)
+
+
+PRIVATE_REPO = Path.home() / "live-logs"
+SHARED_PRIVATELY = ("live_orders.csv", "live_fills.csv", "live_status.json")
 PUBLISHED = ("fast_hedges.csv", "gap_episodes.csv", "reverse_hedges.csv", "status.json")
 PRIVATE = ("live_orders.csv", "live_fills.csv", "live_status.json", "live_state.json")
 
@@ -356,6 +379,10 @@ def main():
             return
         if t - last["push"] >= PUSH_S:
             h.push()
+            try:
+                push_private(a.data_dir)
+            except Exception as e:  # noqa: BLE001  (a dashboard copy must never stop the hedger)
+                print(f"WARN private push: {e}", file=sys.stderr)
             last["push"] = t
         if t - last["update"] >= UPDATE_S:
             last["update"] = t
