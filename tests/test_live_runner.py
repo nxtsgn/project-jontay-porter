@@ -724,6 +724,28 @@ class Caps(Base):
         self.r.sync()
         self.assertEqual(len(self.k.orders), 1)
 
+    def test_at_the_cap_positions_are_not_read_again(self):
+        self.src = plans_for(markets("LALMIN", 5))
+        self.r.sync()
+        reads, real = [], self.k.positions
+        self.k.positions = lambda: (reads.append(1), real())[1]
+        for _ in range(5):
+            self.later()
+            self.r.sync()
+        self.assertEqual(reads, [])
+
+    def test_never_placed_on_an_old_position_read(self):
+        """The game turns out to be on between the first look and the loop: wait for a fresh read."""
+        answers = [("unknown", "x"), ("unknown", "x"), ("pre", "")]
+        self.g.state = lambda g: answers.pop(0) if len(answers) > 1 else answers[0]
+        reads, real = [], self.k.positions
+        self.k.positions = lambda: (reads.append(1), real())[1]
+        for _ in range(4):
+            self.r.sync()
+            self.assertTrue(reads or not self.k.orders)
+            self.later(2)
+        self.assertEqual(len(self.k.orders), 1)
+
     def test_failed_position_read_places_nothing(self):
         def down():
             raise ApiError("HTTP 503")
@@ -734,6 +756,7 @@ class Caps(Base):
         self.k.positions = down
         self.r.guarded(self.r.sync)
         self.assertEqual(self.k.n, 1)
+        self.assertIn("can't read positions", self.r.note)  # not a quiet day
 
     def test_unreadable_order_log_places_nothing(self):
         (Path(self.tmp.name) / "live_orders.csv").write_text("nonsense\nx\n")
@@ -804,16 +827,25 @@ class GamesOff(Base):
         self.r.sync()
         self.assertIn("is off", self.r.killed["reason"])
 
-    def test_reset_is_not_undone_by_the_same_game(self):
-        self.test_position_on_a_postponed_game_kills()
-        state = Path(self.tmp.name) / "live_state.json"
+    def reset_with(self, text):
+        if text is not None:
+            (Path(self.tmp.name) / "live_state.json").write_text(text)
         argv, sys.argv = sys.argv, ["x", "--data-dir", self.tmp.name, "--reset"]
         env, lr.load_env_files = lr.load_env_files, lambda demo=False: None
         try:
             lr.main()
         finally:
             sys.argv, lr.load_env_files = argv, env
+
+    def test_reset_is_not_undone_by_the_same_game(self):
+        self.test_position_on_a_postponed_game_kills()
+        state = Path(self.tmp.name) / "live_state.json"
+        self.reset_with(None)
         self.assertEqual(json.loads(state.read_text()), {"off_killed": [self.G]})
+        for junk in ('{"mode": "li', ""):  # a cut-off state file can still be reset
+            self.reset_with(junk)
+            self.assertFalse(state.exists())
+        state.write_text(json.dumps({"off_killed": [self.G]}))
         self.t[0] += 60
         self.r = self.make()
         self.r.sync()
@@ -855,7 +887,90 @@ class GamesOff(Base):
         self.assertEqual(self.k.orders, {})
 
 
+    def test_postponement_while_already_stopped_is_reported(self):
+        """A postponed game is a likely reason for a hedge to fail, so both can happen at once."""
+        self.r.sync()
+        self.p.fill_ratio = 0.0
+        self.fill(next(iter(self.k.orders)), 4)
+        self.r.poll_fills()
+        self.t[0] += 16
+        self.r.hedge_pending()
+        self.assertIn("unhedged", self.r.killed["reason"])
+        self.g.states[self.G] = ("off", "Kalshi says postponed")
+        self.r.reconcile()
+        for x in (self.r, self.make()):
+            self.assertIn("unhedged", x.killed["reason"])
+            self.assertIn("is off", x.killed["reason"])
+        self.r.reconcile()
+        self.assertEqual(self.r.killed["reason"].count("is off"), 1)
+
+    def test_found_even_if_positions_cannot_be_read(self):
+        self.r.sync()
+        self.fill(next(iter(self.k.orders)), 4)
+        self.r.poll_fills()
+        self.g.states[self.G] = ("off", "Kalshi says postponed")
+
+        def down():
+            raise ApiError("HTTP 503")
+        self.k.positions = down
+        self.r.guarded(self.r.reconcile)
+        self.assertIn("is off", self.r.killed["reason"])
+
+
+class Lost(Base):
+    """An order that got no answer may be resting without us knowing its id."""
+
+    def setUp(self):
+        super().setUp()
+        self.src = plans_for(markets("LALMIN", 3))
+        real_place, real_cancel = self.k.place, self.k.cancel_all
+
+        def place(body):
+            real_place(body)
+            self.k.place = real_place
+            raise ApiError("timeout")
+
+        def no_cancel():
+            raise ApiError("HTTP 503")
+        self.k.place, self.k.cancel_all, self.real_cancel = place, no_cancel, real_cancel
+        self.r.guarded(self.r.sync)
+
+    def test_nothing_new_until_the_cancel_gets_through(self):
+        for _ in range(3):
+            self.t[0] += 20
+            self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)  # only the lost one
+        self.assertIn("no answer", self.r.note)
+        self.r = self.make()  # a restart doesn't forget it
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+        self.k.cancel_all = self.real_cancel
+        self.r.sync()
+        self.t[0] += 20
+        self.r.sync()
+        self.assertEqual(sorted(b["ticker"] for b in self.k.orders.values()), ["KXASC-27JAN15LALMIN-0", "KXASC-27JAN15LALMIN-1"])
+
+    def test_it_expires_by_itself(self):
+        self.t[0] += lr.ORDER_LIFE_S + 61
+        self.assertEqual(self.r.blocked(), "")
+
+
 class Reserve(Base):
+    def test_kept_when_an_order_fills_during_the_same_sync(self):
+        self.k.cash_by_shard = {3: 12.5}
+        self.src = plan_rows(n=3)
+        real = self.k.place
+
+        def place(body):
+            out = real(body)
+            if self.k.n == 1:
+                self.fill(out[0], 10)
+                self.r.bell.set()
+            return out
+        self.k.place = place
+        self.r.sync()
+        self.assertEqual(self.k.n, 2)  # a third would leave $0.44
+
     def test_one_dollar_stays_on_the_exchange(self):
         self.k.cash_by_shard = {3: 5.0}  # the order needs $4.05; $0.95 would be left
         self.r.sync()
@@ -898,7 +1013,7 @@ class Positions(unittest.TestCase):
         self.assertEqual(self.ask(k, (200, {"positions": {"s": {"netPosition": "-4"}}, "eof": True})), {"s": -4.0})
         self.assertEqual(self.ask(k, (200, {})), {})
         self.assertIsNone(self.ask(k, (404, {"error": "x"})))
-        self.assertEqual(self.ask(k, (200, {"positions": {"s": {"netPosition": "1"}}, "eof": False, "nextCursor": "a"}),
+        self.assertEqual(self.ask(k, (200, {"positions": {"s": {"netPosition": "1"}}, "nextCursor": "a"}),
                                   (200, {"positions": {"t": {"netPosition": "2"}}, "eof": True})), {"s": 1.0, "t": 2.0})
 
 

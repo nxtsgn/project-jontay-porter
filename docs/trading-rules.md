@@ -5,11 +5,11 @@ two ever disagree, the config wins. You approved the rules and switched the bot 
 doesn't do everything the rules say, it's listed under [Known gaps](#known-gaps-checked-dec-17).
 
 ## Money
-- **$50 on Kalshi, $50 on Polymarket US.** The live bot leaves the $1 reserve on *each* Kalshi exchange it trades on, because cash on one
-  exchange can't pay another's fees. Only **$1 is held back, on Kalshi**, for fees (a Kalshi fee on a resting-order
-  fill is at most ~11¢ at today's sizes, and Kalshi refuses an order it can't cover). Nothing is held back on Polymarket US:
-  it only pays for hedges, and every waiting Kalshi order is already sized so its hedge fits in Polymarket US's free cash.
-  So **$49 on Kalshi and $50 on Polymarket US can trade.** (Until Nov 17, $10 per venue was held back.)
+- **$50 on Kalshi, $50 on Polymarket US.** The bot holds back **$1 on each Kalshi exchange it trades on** for fees (a Kalshi fee on
+  a resting-order fill is at most ~11¢ at today's sizes, and Kalshi refuses an order it can't cover). It's per exchange because
+  cash on one can't pay another's fees, so using both Exchange 0 and Exchange 3 holds back $2. Nothing is held back on Polymarket
+  US: it only pays for hedges, and every waiting Kalshi order is already sized so its hedge fits in Polymarket US's free cash.
+  (Until Nov 17, $10 per venue was held back.)
 - **Bets grow with the balance.** Every dollar amount in these rules (bankroll, reserve, per-leg caps, unhedged cap, loss
   limits) and the 50-contract cap is multiplied by *equity ÷ $100*, rounded down to the nearest 10%. So at $110 every limit
   is 1.1× what's written here, at $150 it's 1.5×, and at $90 it shrinks to 0.9×. Two safeguards:
@@ -144,8 +144,7 @@ The resting-order strategy needs the bot to hedge within **seconds** of a fill, 
   LIVE or DRY_RUN and names any gate that is still closed.
 - **After a kill,** a restart alone doesn't clear it. First check both venues for a position without its hedge, because a reset
   also wipes the bot's list of unhedged fills, its position records and its balance high point.
-  The open-hedge caps survive a reset, because they're also counted from its order and fill logs and the venues. (If you still
-  hold hedged positions, a new order in one of those markets can trip the position check and stop the bot again.) Delete the STOP file if there is
+  The open-hedge caps survive a reset, because they're also counted from its order and fill logs and the venues. Delete the STOP file if there is
   one. Then, on the server, stop `jontay-live`, run `python3 scripts/live_runner.py --reset` in the project folder, and start
   it again.
 - **Cash:** Kalshi splits cash by exchange. Basketball uses Exchange 3; football, hockey and soccer use Exchange 0. API orders
