@@ -42,6 +42,15 @@ class FakeKalshi:
     def __init__(self):
         self.orders, self.queue, self.n, self.fail, self.cancel_alls = {}, [], 0, False, 0
         self.pos = {}
+        self.cash_by_shard, self.shard_of, self.cash_reads = {0: 100.0, 3: 100.0}, {}, 0
+
+    def shard_cash(self):
+        self._maybe_fail()
+        self.cash_reads += 1
+        return dict(self.cash_by_shard)
+
+    def shard(self, ticker):
+        return self.shard_of.get(ticker, 3)
 
     def _maybe_fail(self):
         if self.fail:
@@ -152,6 +161,30 @@ class Placement(Base):
         self.src = plan_rows(n=3)
         self.r.sync()
         self.assertEqual(len(self.k.orders), 1)
+
+    def test_kalshi_shard_cash_limits_orders(self):
+        self.k.cash_by_shard = {0: 100.0, 3: 9.0}  # each order costs 10 x 0.40 + fee = $4.05 on shard 3
+        self.src = plan_rows(n=3)
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 2)
+        self.assertIn("Kalshi cash on exchange 3 $9.00", self.rows("live_orders.csv")[-1]["detail"])
+        self.assertEqual(self.k.cash_reads, 1)  # Kalshi allows one balance read a second
+
+    def test_kalshi_cash_on_another_shard_does_not_count(self):
+        self.k.cash_by_shard = {2: 50.0}
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.k.cash_by_shard = {2: 1.0, 3: 49.0}  # the user moved it: placed on the next pass
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+
+    def test_unknown_shard_skips(self):
+        def boom(ticker):
+            raise OSError("offline")
+        self.k.shard = boom
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.assertIsNone(self.r.killed)
 
     def test_not_placed_close_to_start(self):
         self.src = plan_rows(event=lr.now_iso(self.t[0] + 5 * 60))

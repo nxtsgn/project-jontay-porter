@@ -182,6 +182,16 @@ class KalshiLive:
         st, d = signed("kalshi", "GET", self.base, KPATH + "/portfolio/balance")
         return float(d.get("balance_dollars") or (d.get("balance") or 0) / 100)
 
+    def shard_cash(self):
+        """{exchange shard: cash}. Kalshi splits cash by shard (3 = basketball/baseball/tennis, 0 = football, hockey, soccer)
+        and an API order can only spend the cash on its own market's shard; nothing is moved for us."""
+        st, d = signed("kalshi", "GET", self.base, KPATH + "/portfolio/balance")
+        return {int(x["exchange_index"]): float(x["balance"]) for x in d.get("balance_breakdown") or []}
+
+    def shard(self, ticker):
+        """Exchange shard a market trades on."""
+        return int(public_get(f"{self.base}{KPATH}/markets/{ticker}")["market"]["exchange_index"])
+
     def positions(self):
         """{ticker: signed YES contracts} (negative = NO)."""
         st, d = signed("kalshi", "GET", self.base, KPATH + "/portfolio/positions", {"limit": 200})
@@ -317,6 +327,9 @@ class KalshiDry:
     def cash(self):
         return None
 
+    def shard_cash(self):
+        return None  # simulated orders need no cash
+
     def positions(self):
         return None
 
@@ -415,6 +428,7 @@ class Runner:
         self.book = {tuple(k.split("|", 1)): v for k, v in st.get("book", {}).items()} if st.get("mode") == mode else {}
         self.errors = {"kalshi": 0, "polymarket_us": 0}
         self.mismatch = 0
+        self.shards, self.k_cash, self.k_cash_read = {}, None, False  # market -> shard; shard -> cash, read once per sync
         self.fills_since = self.clock() - 60
         self.seen_fills = set()
         self.rr = 0
@@ -531,6 +545,7 @@ class Runner:
                     or o["expires"] - now < REFRESH_LEFT_S or self.too_close(o, now):
                 self.cancel_one(oid, "no longer wanted" if w is None else "replace/expiry/start")
         have = {o["key"] for o in self.resting.values()}
+        self.k_cash_read = False
         for key, w in want.items():
             if key in have or self.too_close(w, now):
                 continue
@@ -561,13 +576,38 @@ class Runner:
             self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0,
                            detail=f"Polymarket US buying power ${bp:.2f} < ${need:.2f} needed for hedges")
             return
+        short = self.kalshi_short(w)
+        if short:
+            self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=short)
+            return
         body = venues.kalshi_order(w["ticker"], w["raw_side"], w["px"], w["count"], resting=True,
                                    expires_ts=int(now + ORDER_LIFE_S))["body"]
         oid, remaining, err = self.call("kalshi", self.k.place, body)
         self.log_order("place", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], oid and remaining > 0,
                        oid or "", err or f"hedge {w['hedge_slug']} {w['hedge_raw']} <= {w['hedge_limit']}")
         if oid and remaining > 0:
+            w = dict(w, shard=self.shards.get(w["ticker"]))
             self.resting[oid] = dict(w, placed=now, expires=now + ORDER_LIFE_S, filled=0.0)
+
+    def kalshi_short(self, w):
+        """Why Kalshi's cash can't cover this order (or ""). Cash already promised to our other resting orders on the same
+        shard is subtracted: if Kalshi's balance is already net of them this only makes us place fewer orders."""
+        if not self.k_cash_read:  # once per sync: Kalshi allows one balance read a second
+            self.k_cash = self.call("kalshi", self.k.shard_cash)
+            self.k_cash_read = True
+        if self.k_cash is None:
+            return ""
+        if w["ticker"] not in self.shards:
+            try:
+                self.shards[w["ticker"]] = self.k.shard(w["ticker"])
+            except Exception as e:  # noqa: BLE001  (public data; not a trading error)
+                return f"Kalshi exchange shard unknown: {e}"
+        shard = self.shards[w["ticker"]]
+        cost = lambda o, n: n * o["px"] + kalshi_maker_fee(o["ticker"], o["px"], max(1, math.ceil(n)))  # noqa: E731
+        need = cost(w, w["count"]) + sum(cost(o, o["count"] - o["filled"]) for o in self.resting.values()
+                                         if o.get("shard") == shard and o["count"] > o["filled"])
+        cash = self.k_cash.get(shard, 0.0)
+        return "" if need <= cash + 1e-9 else f"Kalshi cash on exchange {shard} ${cash:.2f} < ${need:.2f} needed"
 
     def cancel_one(self, oid, why):
         o = self.resting.get(oid)

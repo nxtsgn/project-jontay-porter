@@ -120,6 +120,9 @@ do. `scripts/live_runner.py` runs all the time on the Oracle server (service `jo
 ## Before the first real trade (checklist)
 1. **You:** approve these rules (`approved: true`) and set `mode` to `"live"`.
 2. **You:** fund each account. $20 per venue is enough to start; see the Dec 10 backtest in the project notes.
+   Kalshi splits cash by exchange: basketball is on Exchange 3, football, hockey and soccer on Exchange 0. API orders only
+   use cash already on their own exchange (kalshi.com/account/exchange-indexes), so split it there. The runner skips an
+   order its exchange can't pay for.
 3. **You:** create a Kalshi API key and save it on the server with `scripts/store_kalshi_key.sh`. The Polymarket US key is
    already there.
 4. **You:** set `TRADING_ENABLED=true` on the server (`~/.config/jontay/live.env`) and in the GitHub repo variable.
