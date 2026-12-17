@@ -50,11 +50,35 @@ def live_rows(text):
     return [r for r in csv.DictReader(io.StringIO(text)) if r.get("mode") == "live"]
 
 
+LEAGUES = [("KXNCAAWB", "women's college basketball"), ("KXNCAAMB", "men's college basketball"),
+           ("KXNCAAF", "college football"), ("KXNBA", "NBA"), ("KXNFL", "NFL"), ("KXNHL", "NHL")]
+PROPS = {"PTS": "points", "REB": "rebounds", "AST": "assists", "BLK": "blocks", "STL": "steals", "3PT": "threes",
+         "PRA": "points + rebounds + assists", "GOAL": "goals", "REC": "receptions", "RECYDS": "receiving yards",
+         "RSHYDS": "rushing yards", "PASSYDS": "passing yards", "PASSTDS": "passing touchdowns"}
+
+
 def describe(ticker):
-    """("Jacksonville vs Georgia", "Spread UGA43") from a Kalshi ticker."""
-    series, last = ticker.split("-")[0], ticker.split("-", 2)[2] if ticker.count("-") >= 2 else ""
-    kind = next((n for k, n in (("SPREAD", "Spread"), ("TOTAL", "Total"), ("GAME", "Moneyline")) if series.endswith(k)), "Player prop")
-    return de.game_names(ticker)[0] or ticker, f"{kind} {last}".strip()
+    """("Jacksonville vs Georgia", "UGA wins by over 42.5 (women's college basketball)"), worded like Kalshi's own app:
+    a ticker's 43 is Kalshi's "over 42.5", and a moneyline names the team that wins."""
+    parts = ticker.split("-")
+    series, event, last = parts[0], parts[1] if len(parts) > 1 else "", "-".join(parts[2:])
+    prefix, league = next(((p, n) for p, n in LEAGUES if series.startswith(p)), ("", ""))
+    m = re.fullmatch(r"([A-Z]+?)(\d+)", last)
+    if series.endswith("SPREAD") and m:
+        text = f"{m[1]} wins by over {int(m[2]) - 0.5:g}"
+    elif series.endswith("TOTAL") and last.isdigit():
+        text = f"Total over {int(last) - 0.5:g}"
+    elif series.endswith("GAME"):
+        text = f"{last} wins"
+    elif prefix and series[len(prefix):] in PROPS and len(parts) == 4:
+        player = re.sub(r"\d+$", "", parts[2])
+        teams = re.sub(r"^\d\d[A-Z]{3}\d\d", "", event)
+        team = next((player[:n] for n in (3, 2) if teams.startswith(player[:n]) or teams.endswith(player[:n])), "")
+        name = player[len(team):]
+        text = f"{name[:1]}. {name[1:].title()} {parts[3]}+ {PROPS[series[len(prefix):]]}"
+    else:
+        text = f"{series} {last}".strip()
+    return de.game_names(ticker)[0] or ticker, f"{text} ({league})" if league else text
 
 
 def fill_table(rows):

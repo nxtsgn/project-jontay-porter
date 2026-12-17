@@ -46,6 +46,13 @@ class LiveExport(unittest.TestCase):
         got = {r["order_id"][:1]: r["state"] for r in le.order_table(rows, fills, "2026-12-18T01:25:00Z")}
         self.assertEqual(got, {"a": "Cancelled", "b": "Cancelled", "c": "Expired", "d": "Resting, part filled", "n": "Refused"})
 
+    def test_markets_read_like_the_kalshi_app(self):
+        for ticker, want in (("KXNCAAWBSPREAD-26DEC17JACUGA-UGA43", "UGA wins by over 42.5 (women's college basketball)"),
+                             ("KXNBATOTAL-26DEC11SASBOS-206", "Total over 205.5 (NBA)"),
+                             ("KXNHLPTS-26DEC10BOSTB-TBBPOINT21-1", "B. Point 1+ points (NHL)")):
+            de._EVENTS[ticker.rsplit("-", 2 if "PTS" in ticker else 1)[0]] = ("A vs B", "A|B")
+            self.assertEqual(le.describe(ticker)[1], want)
+
 
 if __name__ == "__main__":
     unittest.main()
