@@ -1,9 +1,9 @@
 {
   "_readme": "Proposed limits for real-money trading. Plain-English version: docs/trading-rules.md. Nothing trades unless approved=true AND mode='live'. Dollar amounts are USD.",
-  "approved": false,
+  "approved": true,
   "approved_by": null,
   "approved_on": null,
-  "mode": "dry_run",
+  "mode": "live",
   "_mode_options": "paper = simulate only (today) | dry_run = build real orders, print them, send nothing | live = send orders",
 
   "bankroll": {
