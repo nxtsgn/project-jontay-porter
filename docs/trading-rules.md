@@ -5,7 +5,8 @@ two ever disagree, the config wins. You approved the rules and switched the bot 
 doesn't do everything the rules say, it's listed under [Known gaps](#known-gaps-checked-dec-17).
 
 ## Money
-- **$50 on Kalshi, $50 on Polymarket US.** Only **$1 is held back, on Kalshi**, for fees (a Kalshi fee on a resting-order
+- **$50 on Kalshi, $50 on Polymarket US.** The live bot leaves the $1 reserve on *each* Kalshi exchange it trades on, because cash on one
+  exchange can't pay another's fees. Only **$1 is held back, on Kalshi**, for fees (a Kalshi fee on a resting-order
   fill is at most ~11¢ at today's sizes, and Kalshi refuses an order it can't cover). Nothing is held back on Polymarket US:
   it only pays for hedges, and every waiting Kalshi order is already sized so its hedge fits in Polymarket US's free cash.
   So **$49 on Kalshi and $50 on Polymarket US can trade.** (Until Nov 17, $10 per venue was held back.)
@@ -46,7 +47,9 @@ doesn't do everything the rules say, it's listed under [Known gaps](#known-gaps-
   (Both added Nov 16 after one-sided fills like Rashee Rice receptions, 87 contracts, and Kansas–West Virginia.)
 
 ## Across all trades
-- At most **12 hedges open** at once (6 until Dec 8), and at most **2 on the same game**.
+- At most **12 hedges open** at once (6 until Dec 8), and at most **2 on the same game**. The live bot counts every market with an
+  order waiting, a fill whose game isn't over, or a real position on either venue. Your own positions in markets it has never
+  sent an order for don't count. A market it already holds never gets a second order. If it can't read its positions, it places nothing new.
 - **Unhedged exposure** (a leg that filled but isn't hedged yet) is capped at **$5 total**, and no leg stays unhedged longer
   than **15 seconds** (2 minutes until Dec 17). Over $5, the bot cancels its waiting orders and places nothing new until the leg
   is hedged. After 15 seconds the kill switch trips.
@@ -65,21 +68,17 @@ doesn't do everything the rules say, it's listed under [Known gaps](#known-gaps-
   - either venue returns 3 errors in a row,
   - a venue's positions differ from the bot's records twice in a row, a minute apart (a missed fill, or a trade the bot
     didn't make, in a market it has sent an order for). This replaces a $1 balance check, which would trip every time a game settles and pays out,
+  - a game it holds a position on is postponed, cancelled, abandoned or moved to another day. It checks both venues about once a
+    minute. Postponements are where Kalshi and Polymarket US settle differently, see
+    [the rules review §9b](../research/legal-and-rules-review.md). If it only has orders waiting on that game, it cancels them and
+    carries on with other games,
   - a leg can't be hedged within 15 seconds, or
   - a hedge fills at a worse price than its limit, which should be impossible.
 
 ## Known gaps (checked Dec 17)
-The rules say these things, but the running bot doesn't do them yet:
-- **Postponed or cancelled games don't stop it.** The config lists this as a kill reason, but no code checks for it.
-  Postponements are where Kalshi and Polymarket US settle differently, see
-  [the rules review §9b](../research/legal-and-rules-review.md). Watch for these yourself for now.
-- **The caps on open hedges (12 in total, 2 per game, 4 props) don't apply to the live bot's orders.** Waiting orders and their
-  fills aren't counted at all, so many can sit on one game at once. The bot can also refill the same market: each order stays
-  within $10, but once one fills it may place another. The cash on each venue is the only real ceiling.
-- **The $1 Kalshi reserve isn't kept back from real cash.** It only counts in the planning. The live bot can spend an exchange's
-  whole balance, though it does leave room for the fee.
-- **Going over $5 unhedged pauses the bot instead of killing it.** The config lists it as a kill reason. The 15-second limit
-  still kills it. One normal $10 order can go over $5 by itself until its hedge fills.
+- **Going over $5 unhedged pauses the bot instead of killing it.** The config lists it as a kill reason. One normal $10 order can
+  go over $5 by itself until its hedge fills, so a literal kill could trip on ordinary fills. The 15-second limit still kills it.
+- **Nothing messages you when the bot stops.** It only shows on the live dashboard.
 
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.
@@ -125,7 +124,8 @@ The resting-order strategy needs the bot to hedge within **seconds** of a fill, 
   contract counts as lost until its market settles. The paper test still decides which kinds of orders go first or are skipped.
 - It cancels an order once its hedge would lose money, 10 minutes before the game starts, or when Polymarket US no longer
   has the cash to hedge every resting order at once.
-- It only places an order if the hedge is still profitable at that moment.
+- It only places an order if the hedge is still profitable at that moment, and both venues say the game is on and hasn't started.
+  If a game's status can't be read, or is older than 5 minutes, that game gets no new orders.
 - **Dry run:** the same code, but the venues are simulated from public data. A Kalshi trade through our price counts
   as a fill, and the hedge walks Polymarket US's real order book. Every request it would have sent is logged
   (`live_orders.csv`, `live_fills.csv`, `live_status.json`, on the server only since this repo is public). Nothing is sent and it holds no
@@ -143,7 +143,8 @@ The resting-order strategy needs the bot to hedge within **seconds** of a fill, 
 - **Every start cancels all resting orders** on the Kalshi account, including ones you placed yourself. The first log line says
   LIVE or DRY_RUN and names any gate that is still closed.
 - **After a kill,** a restart alone doesn't clear it. First check both venues for a position without its hedge, because a reset
-  also wipes the bot's list of unhedged fills, its position records and its balance high point. (If you still
+  also wipes the bot's list of unhedged fills, its position records and its balance high point.
+  The open-hedge caps survive a reset, because they're also counted from its order and fill logs and the venues. (If you still
   hold hedged positions, a new order in one of those markets can trip the position check and stop the bot again.) Delete the STOP file if there is
   one. Then, on the server, stop `jontay-live`, run `python3 scripts/live_runner.py --reset` in the project folder, and start
   it again.
