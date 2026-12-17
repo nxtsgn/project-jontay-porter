@@ -67,6 +67,7 @@ ORDER_LIFE_S = 15 * 60  # resting orders expire on their own after this (safety 
 REFRESH_LEFT_S = 4 * 60  # replace a still-wanted order when less than this is left of its life
 STOP_BEFORE_START_S = 10 * 60
 MIN_PMUS_QTY = 0.01
+GONE_KEEP_S = 30 * 60  # how long a cancelled/expired order's late fills are still recognised (and hedged)
 ORDER_FIELDS = ["ts", "mode", "sent", "action", "venue", "market", "side", "price", "qty", "ok", "order_id", "detail"]
 FILL_FIELDS = ["mode", "hedge_key", "kalshi_order_id", "fill_id", "fill_ts", "seen_ts", "hedged_ts", "seconds_to_hedge",
                "ticker", "raw_side", "fill_px", "fill_qty", "kalshi_fee", "hedge_market", "hedge_side", "hedge_limit",
@@ -156,7 +157,7 @@ class KalshiLive:
 
     def cancel_all(self):
         st, d = signed("kalshi", "DELETE", self.base, KPATH + "/portfolio/events/orders")
-        return st in (200, 201), d
+        return st in (200, 201, 204), d  # Kalshi answers 204 (no content)
 
     def fills(self, since):
         """Our fills since `since` (epoch s): [dict(fill_id, order_id, ticker, raw_side, px, qty, fee, ts)]."""
@@ -431,6 +432,16 @@ class Runner:
         self.shards, self.k_cash, self.k_cash_read = {}, None, False  # market -> shard; shard -> cash, read once per sync
         self.fills_since = self.clock() - 60
         self.seen_fills = set()
+        # Orders no longer resting. A fill can land just before a cancel (or a crash) and only show up afterwards; it must
+        # still be hedged, so cancelled orders and (live) the orders of the previous process stay known for a while.
+        self.gone = {}
+        # every Kalshi market we sent an order for: an unexplained position there means we missed a fill
+        self.touched = set()
+        if st.get("mode") == mode and kalshi.sent:
+            self.gone = {oid: dict(o, gone=self.clock()) for oid, o in st.get("orders", {}).items()}
+            self.seen_fills, self.touched = set(st.get("seen_fills", [])), set(st.get("touched", []))
+            if self.gone:
+                self.fills_since = min(self.fills_since, min(o["placed"] for o in self.gone.values()))
         self.rr = 0
         self.last = dict(sync=0.0, reprice=0.0, reconcile=0.0, status=0.0)
         self.note = ""
@@ -482,8 +493,15 @@ class Runner:
     # ------------------------------------------------------------------ kill
     def save(self):
         self.state_file.write_text(json.dumps(dict(
-            mode=self.mode, killed=self.killed, pending=self.pending,
+            mode=self.mode, killed=self.killed, pending=self.pending, orders={**self.gone, **self.resting},
+            seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
             book={f"{v}|{m}": q for (v, m), q in self.book.items()}), indent=1) + "\n")
+
+    def drop(self, oid):
+        """An order stops resting: remember it, so a fill that beat the cancel is still hedged."""
+        o = self.resting.pop(oid, None)
+        if o:
+            self.gone[oid] = dict(o, gone=self.clock())
 
     def kill(self, why):
         if not self.killed:
@@ -492,8 +510,8 @@ class Runner:
             print(f"{now_iso()} KILLED: {why}", file=sys.stderr)
         self.cancel_everything(f"kill: {why}")
 
-    def cancel_everything(self, why):
-        if not self.resting:
+    def cancel_everything(self, why, force=False):
+        if not self.resting and not force:
             return
         try:
             ok, d = self.k.cancel_all()  # not via call(): a kill must not recurse
@@ -501,14 +519,16 @@ class Runner:
             ok, d = False, str(e)
         self.log_order("cancel_all", "kalshi", "*", "", "", len(self.resting), ok, detail=why)
         if ok:
-            self.resting.clear()
+            for oid in list(self.resting):
+                self.drop(oid)
         else:  # cancel one by one; orders also expire on their own within ORDER_LIFE_S
             for oid, o in list(self.resting.items()):
                 try:
                     if self.k.cancel(oid, o["ticker"])[0]:
-                        self.resting.pop(oid)
+                        self.drop(oid)
                 except ApiError:
                     pass
+        self.save()
 
     def blocked(self):
         """Why no new orders may be placed right now (or "")."""
@@ -582,12 +602,22 @@ class Runner:
             return
         body = venues.kalshi_order(w["ticker"], w["raw_side"], w["px"], w["count"], resting=True,
                                    expires_ts=int(now + ORDER_LIFE_S))["body"]
-        oid, remaining, err = self.call("kalshi", self.k.place, body)
+        if w["ticker"] not in self.touched:
+            self.touched.add(w["ticker"])
+            self.save()
+        try:
+            oid, remaining, err = self.call("kalshi", self.k.place, body)
+        except ApiError as e:
+            # no answer: the order may be resting without us knowing its id. Cancel everything; reconcile() catches a fill
+            self.log_order("place", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=f"no answer: {e}")
+            self.cancel_everything("an order got no answer", force=True)
+            raise
         self.log_order("place", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], oid and remaining > 0,
                        oid or "", err or f"hedge {w['hedge_slug']} {w['hedge_raw']} <= {w['hedge_limit']}")
         if oid and remaining > 0:
             w = dict(w, shard=self.shards.get(w["ticker"]))
             self.resting[oid] = dict(w, placed=now, expires=now + ORDER_LIFE_S, filled=0.0)
+            self.save()
 
     def kalshi_short(self, w):
         """Why Kalshi's cash can't cover this order (or ""). Cash already promised to our other resting orders on the same
@@ -617,7 +647,8 @@ class Runner:
             return
         self.log_order("cancel", "kalshi", o["ticker"], o["raw_side"], o["px"], o["count"] - o["filled"], ok, oid, why)
         if ok:
-            self.resting.pop(oid, None)
+            self.drop(oid)
+            self.save()
 
     def reprice(self):
         """cancel_if_hedge_moves: re-read up to 10 resting orders' hedge books per pass, round robin."""
@@ -646,14 +677,15 @@ class Runner:
         t = self.clock()
         fills = self.call("kalshi", self.k.fills, self.fills_since - 10)
         self.fills_since = t
+        self.gone = {oid: o for oid, o in self.gone.items() if t - o["gone"] < GONE_KEEP_S}
         for f in fills:
-            if f["fill_id"] in self.seen_fills or f["order_id"] not in self.resting:
+            o = self.resting.get(f["order_id"]) or self.gone.get(f["order_id"])
+            if f["fill_id"] in self.seen_fills or o is None:
                 continue
             self.seen_fills.add(f["fill_id"])
-            o = self.resting[f["order_id"]]
             o["filled"] += f["qty"]
             if o["filled"] >= o["count"] - 1e-9:
-                self.resting.pop(f["order_id"])
+                self.drop(f["order_id"])
             sign = 1 if f["raw_side"] == "yes" else -1
             self.book[("kalshi", o["ticker"])] = self.book.get(("kalshi", o["ticker"]), 0.0) + sign * f["qty"]
             self.pending.append(dict(o=o, fill=f, left=f["qty"], got=0.0, spend=0.0, pfee=0.0, fill_px=f["px"],
@@ -727,7 +759,8 @@ class Runner:
         if kp is None or pp is None:
             return
         bad = []
-        for (venue, mkt), mine in self.book.items():
+        books = {("kalshi", tk): 0.0 for tk in self.touched} | self.book
+        for (venue, mkt), mine in books.items():
             theirs = (kp if venue == "kalshi" else pp).get(mkt, 0.0)
             if theirs == 0.0 and abs(mine) > 0:
                 continue  # settled and paid out (or not yet visible); settlement removes it on both sides

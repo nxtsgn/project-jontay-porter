@@ -281,6 +281,61 @@ class Hedging(Base):
         self.assertEqual(self.rows("live_fills.csv")[-1]["status"], "hedged")
         self.assertEqual(self.make().pending, [])
 
+    def test_fill_just_before_cancel_is_hedged(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.fill(oid, 4)  # fills, but the order is dropped before we next read our fills
+        self.src = (self.src[0], [], [])
+        self.r.sync()
+        self.assertEqual(self.r.resting, {})
+        self.r.poll_fills()
+        self.assertEqual([c[3] for c in self.p.calls], [4])
+        self.assertEqual(self.rows("live_fills.csv")[-1]["status"], "hedged")
+
+    def test_fill_just_before_cancel_all_is_hedged(self):
+        self.r.sync()
+        self.fill(next(iter(self.k.orders)), 4)
+        lr.STOP_FILE.write_text("stop")
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.r.poll_fills()
+        self.assertEqual([c[3] for c in self.p.calls], [4])
+
+    def test_fill_during_restart_is_hedged_once(self):
+        self.r.sync()
+        self.fill(next(iter(self.k.orders)), 4)
+        late = list(self.k.queue)
+        self.r = self.make()  # crashed before reading the fill
+        self.assertLessEqual(self.r.fills_since, T0 + 30)
+        self.r.poll_fills()
+        self.assertEqual([c[3] for c in self.p.calls], [4])
+        self.k.queue = late  # the venue reports the same fill again after another restart
+        self.r = self.make()
+        self.r.poll_fills()
+        self.assertEqual(len(self.p.calls), 1)
+
+    def test_order_without_an_answer(self):
+        real = self.k.place
+
+        def lost(body):
+            real(body)
+            raise ApiError("timeout")
+        self.k.place = lost
+        with self.assertRaises(ApiError):
+            self.r.sync()
+        self.assertEqual(self.k.orders, {})  # cancelled although we never learned its id
+        self.k.pos = {"KXTEST-0": 4}  # ...but it had filled
+        self.r.reconcile()
+        self.r.reconcile()
+        self.assertIn("positions differ", self.r.killed["reason"])
+
+    def test_own_manual_positions_are_ignored(self):
+        self.r.sync()
+        self.k.pos, self.p.pos = {"KXOTHER": -1.32}, {"crossd-x": 40.45}
+        self.r.reconcile()
+        self.r.reconcile()
+        self.assertIsNone(self.r.killed)
+
     def test_unexpected_error_does_not_stop_loop(self):
         def boom():
             raise ValueError("bad data")
