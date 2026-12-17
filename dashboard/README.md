@@ -11,11 +11,9 @@ Both are claude.ai "Data" artifacts, private to the owner.
 Archiving the paper page changed nothing in the bot. The collector still runs the paper tests, and the learner, the fill-rate
 ranking and the post-mortems read that data straight from the `price-data` branch, never from a dashboard.
 
-The live logs stay on the Oracle server (this repo is public), so:
-
-- the hourly cloud routine refreshes the three paper datasets (paper_summary, learning, postmortem)
-- the six live_* datasets have no automatic refresh yet; update them by hand as below. Any automatic refresh must run in the
-  cloud, not on the owner's Mac.
+This repo is public, so the live logs never go here. The bot's server copies them every 10 minutes to the private repo
+`jontay-live-logs` (`hedger.push_private`, one amended commit, deploy key on the server), and the hourly cloud routine reads both
+repos and refreshes all nine datasets. Nothing depends on the owner's Mac.
 
 By hand:
 
