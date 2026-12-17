@@ -14,10 +14,15 @@ Polymarket-US-hedge orders the collector's trader picked (data/paper/trader_late
   every 60 s  (live) compare each venue's positions with our own count of fills and hedges.
 
 Kill switches (each cancels every resting order, keeps hedging what is already filled, and stops new orders until a
-person runs `--reset`): the trader's kill, total_drawdown_kill on REAL results, a STOP file (~/.config/jontay/STOP), 3 API errors in a row on
-either venue, an unhedged fill older than max_unhedged_minutes, unhedged exposure over max_unhedged_exposure, and a
-position mismatch between a venue and our books seen twice in a row. daily_loss_stop, also on real results, only pauses
-until the next day (Arizona). Real results also set the bet size: the trader plans base-size orders, scaled here.
+person runs `--reset`): total_drawdown_kill on REAL results, a STOP file (~/.config/jontay/STOP), 3 API errors in a row on
+either venue, an unhedged fill older than max_unhedged_seconds, a hedge filled above its limit, a game we hold being postponed
+or cancelled (live_games.py), and a position mismatch between a venue and our books seen twice in a row. Pauses, which cancel
+the resting orders and end by themselves: the trader's kill, unhedged exposure over max_unhedged_exposure, and daily_loss_stop
+(real results, until the next day in Arizona).
+
+Caps. max_open_hedges, max_open_per_game and max_prop_hedges_open count Kalshi markets with an order of ours resting, a fill
+whose game isn't over, or a real position on either venue (held()). A market we already hold gets no second order. If any
+of that can't be read, nothing new is placed. Real results also set the bet size: the trader plans base-size orders, scaled here.
 
 Mode. LIVE only if trader.live_allowed() passes: rules approved, mode "live", TRADING_ENABLED=true (in
 ~/.config/jontay/live.env), all four API keys present, the Polymarket US NO-price convention verified and
@@ -54,6 +59,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import live_games  # noqa: E402
 import live_results  # noqa: E402
 import trader  # noqa: E402
 import venues  # noqa: E402
@@ -77,6 +83,7 @@ MIN_PMUS_QTY = 0.01
 HEDGE_RETRY_S = 0.5  # while a fill is unhedged
 LATE_RETRY_S, LATE_LOG_S = 10, 600  # after max_unhedged_seconds (bot already stopped): keep trying, but calmly
 FEED_PATH, FEED_SILENT_S = "/trade-api/ws/v2", 25  # Kalshi pings its feed every 10 s; silent for longer = dead, reconnect
+GONE_SETTLE_S = 3  # an order that just stopped resting still counts toward the caps: a last fill may not have shown up yet
 GONE_KEEP_S = 30 * 60  # how long a cancelled/expired order's late fills are still recognised (and hedged)
 ORDER_FIELDS = ["ts", "mode", "sent", "action", "venue", "market", "side", "price", "qty", "ok", "order_id", "detail"]
 FILL_FIELDS = ["mode", "hedge_key", "kalshi_order_id", "fill_id", "fill_ts", "seen_ts", "hedged_ts", "seconds_to_hedge",
@@ -245,14 +252,21 @@ class KalshiLive:
         return int(public_get(f"{self.base}{KPATH}/markets/{ticker}")["market"]["exchange_index"])
 
     def positions(self):
-        """{ticker: signed YES contracts} (negative = NO)."""
-        st, d = signed("kalshi", "GET", self.base, KPATH + "/portfolio/positions", {"limit": 200})
-        out = {}
-        for p in d.get("market_positions") or []:
-            v = float(p.get("position_fp") or p.get("position") or 0)
-            if v:
-                out[p["ticker"]] = v
-        return out
+        """{ticker: signed YES contracts} (negative = NO), or None if the answer can't be trusted to be complete."""
+        out, cursor = {}, None
+        for _ in range(10):
+            q = {"limit": 200, **({"cursor": cursor} if cursor else {})}
+            st, d = signed("kalshi", "GET", self.base, KPATH + "/portfolio/positions", q)
+            if st != 200 or "market_positions" not in d:
+                return None
+            for p in d["market_positions"] or []:
+                v = float(p.get("position_fp") or p.get("position") or 0)
+                if v:
+                    out[p["ticker"]] = v
+            cursor = d.get("cursor")
+            if not cursor:
+                return out
+        return None
 
 
 class PmusLive:
@@ -293,14 +307,23 @@ class PmusLive:
         return sum(float(b.get("buyingPower") or 0) for b in d.get("balances") or [])
 
     def positions(self):
-        st, d = signed("polymarket_us", "GET", venues.PMUS_API, "/v1/portfolio/positions")
-        out = {}
-        pos = d.get("positions") or {}
-        for slug, p in (pos.items() if isinstance(pos, dict) else ((x.get("marketSlug"), x) for x in pos)):
-            v = float(p.get("netPositionDecimal") or p.get("netPosition") or 0)
-            if v:
-                out[slug] = v
-        return out
+        """{slug: signed YES contracts}, or None if the answer can't be trusted to be complete."""
+        out, cursor = {}, None
+        for _ in range(10):
+            st, d = signed("polymarket_us", "GET", venues.PMUS_API, "/v1/portfolio/positions", {"cursor": cursor} if cursor else None)
+            if st != 200 or "error" in d:
+                return None
+            pos = d.get("positions") or {}
+            for slug, p in (pos.items() if isinstance(pos, dict) else ((x.get("marketSlug"), x) for x in pos)):
+                v = float(p.get("netPositionDecimal") or p.get("netPosition") or 0)
+                if v:
+                    out[slug] = v
+            if d.get("eof") is not False or not d.get("nextCursor"):
+                return out
+            if d["nextCursor"] == cursor:
+                return None
+            cursor = d["nextCursor"]
+        return None
 
 
 class KalshiDry:
@@ -498,7 +521,7 @@ def desired_orders(run, latest, plans, now):
 
 # ======================================================================================================== runner
 class Runner:
-    def __init__(self, data_dir, kalshi, pmus, mode, rules=None, source=git_source, clock=time.time):
+    def __init__(self, data_dir, kalshi, pmus, mode, rules=None, source=git_source, clock=time.time, games=None):
         self.dir = Path(data_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.k, self.p, self.mode, self.source, self.clock = kalshi, pmus, mode, source, clock
@@ -530,6 +553,12 @@ class Runner:
         self.note = ""
         self._had_pending = bool(self.pending)
         self.bell, self.feed = threading.Event(), None
+        # caps and game status
+        self.games = games or live_games.GameWatch(clock=clock)
+        self.pos = None  # (read at, Kalshi positions, Polymarket US positions)
+        self.ours = self.load_ours()  # {Kalshi ticker: hedge slug} of every order ever sent in this mode; None = unreadable
+        self.off_killed = set(st.get("off_killed", []))  # postponed games that already stopped us; survives --reset
+        self.want_games, self.asked, self.skips = {}, set(), {}
         # real results: bet size, daily loss stop and total loss stop (see results())
         self.peak, self.settled, self.settle_tried = st.get("peak"), dict(st.get("settled", {})), {}
         self.size, self.limits, self.loss_stop, self.real = 1.0, self.rules, "", {}
@@ -540,6 +569,102 @@ class Runner:
 
     def pf(self, k, d=None):
         return self.rules["portfolio"].get(k, d)
+
+    # ------------------------------------------------------------------ what we hold
+    def load_ours(self):
+        """Read from the order log, which neither a restart nor --reset clears."""
+        p, out = self.dir / "live_orders.csv", {}
+        try:
+            if p.exists():
+                with p.open(newline="") as fh:
+                    for r in csv.DictReader(fh):
+                        if r["action"] == "place" and r["mode"] == self.mode and (r["ok"] == "1" or "no answer" in r["detail"]):
+                            w = r["detail"].split()
+                            slug = w[w.index("hedge") + 1] if "hedge" in w[:-1] else None
+                            out[r["market"]] = slug or out.get(r["market"])
+            return out
+        except Exception as e:  # noqa: BLE001
+            print(f"{now_iso()} ERROR can't read {p}: {e!r}", file=sys.stderr)
+            return None
+
+    def read_positions(self):
+        """(Kalshi, Polymarket US) positions, None where unreadable (always None on a simulated venue)."""
+        self.pos = None
+        kp, pp = self.call("kalshi", self.k.positions), self.call("polymarket_us", self.p.positions)
+        if not (self.k.sent and kp is None) and not (self.p.sent and pp is None):
+            self.pos = (self.clock(), kp, pp)
+        return kp, pp
+
+    def held(self, strict=True):
+        """{Kalshi ticker: hedge slug} we hold: fills whose game isn't over, fills being hedged, and real positions in any
+        market we ever sent an order for. The user's own positions in other markets don't count. Raises if it can't tell; strict=False gives what is known."""
+        if self.ours is None and strict:
+            raise ValueError("the order log can't be read")
+        now = datetime.fromtimestamp(self.clock(), timezone.utc)
+        out = {x["ticker"]: x["first"]["hedge_market"] for x in live_results.read(self.dir / "live_fills.csv", self.mode)
+               if not live_results.game_over(x, now)}
+        out.update({x["o"]["ticker"]: x["o"]["hedge_slug"] for x in self.pending})
+        if self.k.sent or self.p.sent:
+            if self.pos is None and strict:
+                raise ValueError("positions can't be read")
+            _, kp, pp = self.pos or (None, None, None)
+            ours = self.ours or {}
+            out.update({tk: slug for tk, slug in ours.items() if (kp or {}).get(tk) and tk not in out})
+            for tk, slug in ours.items():  # one leg can settle before the other
+                if (pp or {}).get(slug) and slug not in out.values():
+                    out[tk] = slug
+        return out
+
+    def over_cap(self, w, held):
+        """Why this order would break a cap (or "")."""
+        t = self.clock()
+        open_ = dict(held)
+        open_.update({o["ticker"]: o["hedge_slug"] for o in self.resting.values()})
+        settling = {o["ticker"]: o["hedge_slug"] for o in self.gone.values() if t - o["gone"] < GONE_SETTLE_S}
+        if w["ticker"] in held:
+            return "already holding this market"
+        if w["ticker"] in open_:
+            return "already have an order in this market"
+        if settling.keys() - open_.keys():
+            open_.update(settling)
+            self.sync_soon(GONE_SETTLE_S)
+        if w["ticker"] in settling:
+            return "its last order just ended"
+        game, day = live_games.game_of(w["hedge_slug"]), w["ticker"].split("-")[1:2]
+        if not game:
+            return f"can't tell which game {w['hedge_slug']} is"
+        if len(open_) >= self.pf("max_open_hedges", 12):
+            return f"{len(open_)} hedges open or waiting (limit {self.pf('max_open_hedges', 12)})"
+        same = sum(live_games.game_of(s) == game or tk.split("-")[1:2] == day for tk, s in open_.items())
+        if same >= self.pf("max_open_per_game", 2):
+            return f"{same} open or waiting on this game (limit {self.pf('max_open_per_game', 2)})"
+        props = sum(live_games.is_prop(s) for s in open_.values())
+        if live_games.is_prop(w["hedge_slug"]) and props >= self.pf("max_prop_hedges_open", 4):
+            return f"{props} player props open or waiting (limit {self.pf('max_prop_hedges_open', 4)})"
+        return ""
+
+    def sync_soon(self, s):
+        self.last["sync"] = min(self.last["sync"], self.clock() - SYNC_S + s)
+
+    def check_games(self):
+        """Cancel orders on a game that is off; if we hold a position on it, stop (the rules leave the rest to a person)."""
+        try:
+            held = self.held(strict=False)
+        except Exception:  # noqa: BLE001  (fill log unreadable: still check waiting orders and fills being hedged)
+            held = {x["o"]["ticker"]: x["o"]["hedge_slug"] for x in self.pending}
+        mine = dict(held, **{o["ticker"]: o["hedge_slug"] for o in self.resting.values()})
+        games = {live_games.game_of(s): live_games.kalshi_event(tk) for tk, s in mine.items() if live_games.game_of(s)}
+        self.games.watch({**self.want_games, **games})
+        for g in games:
+            state, why = self.games.state(g)
+            if state != "off":
+                continue
+            for oid, o in list(self.resting.items()):
+                if live_games.game_of(o["hedge_slug"]) == g:
+                    self.cancel_one(oid, f"game is off: {why}")
+            if g not in self.off_killed and any(live_games.game_of(s) == g for s in held.values()):
+                self.off_killed.add(g)
+                self.kill(f"a game we hold is off: {g} ({why})")
 
     # ------------------------------------------------------------------ logging
     def log(self, name, fields, row):
@@ -561,9 +686,15 @@ class Runner:
         unhedged = sum(x["left"] for x in self.pending)
         (self.dir / "live_status.json").write_text(json.dumps(dict(
             at=now_iso(self.clock()), mode=self.mode, killed=self.killed, resting=len(self.resting),
-            unhedged_contracts=round(unhedged, 2), note=self.note, real=self.real,
+            unhedged_contracts=round(unhedged, 2), note=self.note, real=self.real, open_hedges=self.count_open(),
             fill_feed=bool(self.feed and self.feed.up),
             gate=trader.live_allowed(self.rules) if self.mode != "live" else True), indent=1) + "\n")
+
+    def count_open(self):
+        try:
+            return len(self.held())
+        except Exception:  # noqa: BLE001
+            return None  # unknown, which is not zero
 
     # ------------------------------------------------------------------ calls with error counting
     def call(self, venue, fn, *a):
@@ -582,7 +713,7 @@ class Runner:
     def save(self):
         self.state_file.write_text(json.dumps(dict(
             mode=self.mode, killed=self.killed, peak=self.peak, settled=self.settled, pending=self.pending, orders={**self.gone, **self.resting},
-            seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
+            off_killed=sorted(self.off_killed), seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
             book={f"{v}|{m}": q for (v, m), q in self.book.items()}), indent=1) + "\n")
 
     def drop(self, oid):
@@ -687,6 +818,12 @@ class Runner:
             return
         self.note = ""
         want = {key: s for key, s in ((key, self.sized(w)) for key, w in want.items()) if s}
+        self.want_games = {live_games.game_of(w["hedge_slug"]): live_games.kalshi_event(w["ticker"]) for w in want.values()
+                           if live_games.game_of(w["hedge_slug"])}
+        self.asked &= set(self.want_games)
+        self.guarded(self.check_games)
+        if self.killed:
+            return
         for oid, o in list(self.resting.items()):  # cancel what's no longer wanted (or changed, or about to expire)
             self.tend()
             if oid not in self.resting:
@@ -697,13 +834,37 @@ class Runner:
                 self.cancel_one(oid, "no longer wanted" if w is None else "replace/expiry/start")
         have = {o["key"] for o in self.resting.values()}
         self.k_cash_read = False
-        for key, w in want.items():
-            if key in have or self.too_close(w, now):
-                continue
+        new = {key: w for key, w in want.items() if key not in have and not self.too_close(w, now)}
+        self.skips = {key: why for key, why in self.skips.items() if key in new}
+        if not new:
+            return
+        self.read_positions()  # fresh for every batch; an error ends this sync with nothing placed
+        for key, w in new.items():
             self.tend()
             if self.pending or self.blocked():  # hedge first; nothing new while a fill is unhedged
                 return
+            try:
+                held = self.held()  # again for each order: the one before may have filled
+            except Exception as e:  # noqa: BLE001
+                self.note = f"no new orders: can't count what is open ({e})"
+                return
+            why = self.over_cap(w, held) or self.not_on(w)
+            if why:
+                if self.skips.get(key) != why and not why.endswith(("just ended", "not read yet")):  # once, not every 20 s
+                    self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=why)
+                self.skips[key] = why
+                continue
+            self.skips.pop(key, None)
             self.place(w, now)
+
+    def not_on(self, w):
+        """Why this game takes no orders (or "")."""
+        g = live_games.game_of(w["hedge_slug"])
+        state, why = self.games.state(g)
+        if state == "unknown" and g not in self.asked:  # first time we see this game: the answer takes about a second
+            self.asked.add(g)
+            self.sync_soon(2)
+        return "" if state == "pre" else f"game {state}: {why}"
 
     def too_close(self, o, now):
         return bool(o.get("event_time")) and epoch(o["event_time"]) - now < STOP_BEFORE_START_S
@@ -730,6 +891,9 @@ class Runner:
         # Polymarket US must be able to pay for the hedge of every resting order at once
         need = sum(o["count"] * o["hedge_limit"] for o in self.resting.values()) + w["count"] * w["hedge_limit"]
         bp = self.call("polymarket_us", self.p.buying_power)
+        b = self.limits["bankroll"]
+        if bp is not None:
+            bp -= b.get("reserve_polymarket_us", b.get("reserve_per_venue", 0.0))
         if bp is not None and need > bp:
             self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0,
                            detail=f"Polymarket US buying power ${bp:.2f} < ${need:.2f} needed for hedges")
@@ -743,11 +907,12 @@ class Runner:
         if w["ticker"] not in self.touched:
             self.touched.add(w["ticker"])
             self.save()
+        self.ours[w["ticker"]] = w["hedge_slug"]
         try:
             oid, remaining, err = self.call("kalshi", self.k.place, body)
         except ApiError as e:
             # no answer: the order may be resting without us knowing its id. Cancel everything; reconcile() catches a fill
-            self.log_order("place", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=f"no answer: {e}")
+            self.log_order("place", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=f"hedge {w['hedge_slug']} no answer: {e}")
             self.cancel_everything("an order got no answer", force=True)
             raise
         self.log_order("place", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], oid and remaining > 0,
@@ -774,8 +939,10 @@ class Runner:
         cost = lambda o, n: n * o["px"] + kalshi_maker_fee(o["ticker"], o["px"], max(1, math.ceil(n)))  # noqa: E731
         need = cost(w, w["count"]) + sum(cost(o, o["count"] - o["filled"]) for o in self.resting.values()
                                          if o.get("shard") == shard and o["count"] > o["filled"])
-        cash = self.k_cash.get(shard, 0.0)
-        return "" if need <= cash + 1e-9 else f"Kalshi cash on exchange {shard} ${cash:.2f} < ${need:.2f} needed"
+        cash, b = self.k_cash.get(shard, 0.0), self.limits["bankroll"]
+        keep = b.get("reserve_kalshi", b.get("reserve_per_venue", 0.0))  # on each exchange: cash on another can't pay its fees
+        return "" if need <= cash - keep + 1e-9 else \
+            f"Kalshi cash on exchange {shard} ${cash:.2f} < ${need:.2f} needed + ${keep:.2f} reserve"
 
     def cancel_one(self, oid, why):
         o = self.resting.get(oid)
@@ -910,7 +1077,8 @@ class Runner:
 
     # ------------------------------------------------------------------ reconciliation (live only)
     def reconcile(self):
-        kp, pp = self.call("kalshi", self.k.positions), self.call("polymarket_us", self.p.positions)
+        kp, pp = self.read_positions()
+        self.check_games()
         if kp is None or pp is None:
             return
         bad = []
@@ -1027,7 +1195,10 @@ def main():
         return kalshi_demo_smoke()
     state = Path(a.data_dir) / "live_state.json"
     if a.reset:
+        old = json.loads(state.read_text()) if state.exists() else {}
         state.unlink(missing_ok=True)
+        if old.get("off_killed"):  # a postponed game we still hold must not stop the bot again straight after a reset
+            state.write_text(json.dumps({"off_killed": old["off_killed"]}) + "\n")
         print("kill cleared; restart the service to resume")
         return
     rules = trader.load_rules()
@@ -1040,6 +1211,7 @@ def main():
     print(f"{now_iso()} live runner started in {mode.upper()} mode" + ("" if mode == "live" else f" (live gate: {gate})"))
     if k.sent:  # start clean: orders left by an earlier run of this process are unknown to us (use a dedicated account)
         print("cancel all resting Kalshi orders at start:", k.cancel_all())
+    r.games.start()
     if mode == "live":
         r.feed = FillFeed(r.bell)
         r.feed.start()

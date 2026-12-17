@@ -144,6 +144,11 @@ def skip_table(rows):
             return "Not enough Polymarket US cash for the hedge"
         if "hedge book" in d:
             return "Couldn't read the Polymarket US order book"
+        if "(limit" in d:
+            return "At the limit for open hedges on one game" if "this game" in d else \
+                "At the limit for player props" if "props" in d else "At the limit for open hedges"
+        if d.startswith("game "):
+            return "The game is off or has started" if d.startswith(("game off", "game started")) else "Couldn't confirm the game is still on"
         return "Not enough Kalshi cash on that exchange" if re.search(r"exchange|shard|cash", d, re.I) else d[:80] or "Other"
     n, last = Counter(), {}
     for r in rows:

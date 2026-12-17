@@ -16,6 +16,26 @@ RUN_TS = lr.now_iso(T0)
 EVENT = lr.now_iso(T0 + 6 * 3600)
 
 
+def slug(i, game=None, kind="asc"):
+    return f"{kind}-{game or f'nba-aa{i}-bb-2027-01-15'}-pos-{i}pt5"
+
+
+S0 = slug(0)
+
+
+class FakeGames:
+    """Every game is on unless a test says otherwise."""
+
+    def __init__(self):
+        self.states, self.watched = {}, {}
+
+    def watch(self, games):
+        self.watched = dict(games)
+
+    def state(self, game):
+        return self.states.get(game, ("pre", ""))
+
+
 def rules():
     r = json.loads((Path(__file__).resolve().parent.parent / "config" / "trading_rules.json").read_text())
     return r
@@ -25,12 +45,12 @@ def plan_rows(n=1, rest_px=0.40, hedge_px=0.55, count=10, event=EVENT):
     run = dict(ts_utc=RUN_TS, status="ok")
     latest, plans = [], []
     for i in range(n):
-        tk, slug = f"KXTEST-{i}", f"slug-{i}"
-        key = f"M|{tk}|yes|{slug}"
-        plans.append(dict(placed_ts=RUN_TS, rest_id=tk, rest_norm_side="yes", hedge_id=slug, rest_px=rest_px,
+        tk, hs = f"KXTEST-{i}", slug(i)
+        key = f"M|{tk}|yes|{hs}"
+        plans.append(dict(placed_ts=RUN_TS, rest_id=tk, rest_norm_side="yes", hedge_id=hs, rest_px=rest_px,
                           hedge_px_at_plan=hedge_px, hedge_fee_coef=0.0695, event_time=event, sport="nba"))
         rest = {"ticker": tk, "side": "bid", "count": f"{count:.2f}", "price": f"{rest_px:.4f}"}
-        hedge = {"marketSlug": slug, "intent": "ORDER_INTENT_BUY_SHORT", "price": {"value": f"{1 - (hedge_px + 0.03):.4f}"}}
+        hedge = {"marketSlug": hs, "intent": "ORDER_INTENT_BUY_SHORT", "price": {"value": f"{1 - (hedge_px + 0.03):.4f}"}}
         latest += [dict(ts_utc=RUN_TS, strategy="maker", hedge_key=key, leg="rest", payload=json.dumps(rest)),
                    dict(ts_utc=RUN_TS, strategy="maker", hedge_key=key, leg="hedge_on_fill", payload=json.dumps(hedge))]
     return run, latest, plans
@@ -108,11 +128,12 @@ class Base(unittest.TestCase):
         self.book = [(0.55, 100.0)]  # NO side of the hedge, cheapest first
         lr.pmus_levels = lambda slug, raw_yes: self.book
         lr.STOP_FILE = Path(self.tmp.name) / "STOP"
-        self.k, self.p = FakeKalshi(), FakePmus()
+        self.k, self.p, self.g = FakeKalshi(), FakePmus(), FakeGames()
         self.r = self.make()
 
     def make(self):
-        return Runner(self.tmp.name, self.k, self.p, "live", rules(), source=lambda: self.src, clock=lambda: self.t[0])
+        return Runner(self.tmp.name, self.k, self.p, "live", rules(), source=lambda: self.src, clock=lambda: self.t[0],
+                      games=self.g)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -163,11 +184,11 @@ class Placement(Base):
         self.assertEqual(len(self.k.orders), 1)
 
     def test_kalshi_shard_cash_limits_orders(self):
-        self.k.cash_by_shard = {0: 100.0, 3: 9.0}  # each order costs 10 x 0.40 + fee = $4.05 on shard 3
+        self.k.cash_by_shard = {0: 100.0, 3: 10.0}  # each order costs 10 x 0.40 + fee = $4.05 on shard 3; $1 stays
         self.src = plan_rows(n=3)
         self.r.sync()
         self.assertEqual(len(self.k.orders), 2)
-        self.assertIn("Kalshi cash on exchange 3 $9.00", self.rows("live_orders.csv")[-1]["detail"])
+        self.assertIn("Kalshi cash on exchange 3 $10.00", self.rows("live_orders.csv")[-1]["detail"])
         self.assertEqual(self.k.cash_reads, 1)  # Kalshi allows one balance read a second
 
     def test_kalshi_cash_on_another_shard_does_not_count(self):
@@ -217,14 +238,14 @@ class Hedging(Base):
         oid = next(iter(self.k.orders))
         self.fill(oid, 4)
         self.r.poll_fills()
-        self.assertEqual(self.p.calls, [("slug-0", "no", 0.58, 4)])
+        self.assertEqual(self.p.calls, [(S0, "no", 0.58, 4)])
         row = self.rows("live_fills.csv")[0]
         self.assertEqual(row["status"], "hedged")
         # (1 - 0.40 - 0.56) x 4 - 0.05 PM-US fee - 0.02 Kalshi fee
         self.assertAlmostEqual(float(row["locked_pnl"]), 0.09, places=2)
         self.assertIn(oid, self.r.resting)  # 6 of 10 still resting
         self.assertEqual(self.r.book[("kalshi", "KXTEST-0")], 4)
-        self.assertEqual(self.r.book[("polymarket_us", "slug-0")], -4)
+        self.assertEqual(self.r.book[("polymarket_us", S0)], -4)
 
     def test_hedged_fill_is_not_hedged_again_after_restart(self):
         self.r.sync()
@@ -232,7 +253,7 @@ class Hedging(Base):
         self.r.poll_fills()
         self.r = self.make()  # restart right after a hedge that filled at once
         self.assertEqual(self.r.pending, [])
-        self.assertEqual(self.r.book[("polymarket_us", "slug-0")], -4)
+        self.assertEqual(self.r.book[("polymarket_us", S0)], -4)
         self.r.hedge_pending()
         self.assertEqual(len(self.p.calls), 1)
 
@@ -373,7 +394,7 @@ class KillSwitches(Base):
         oid = next(iter(self.k.orders))
         self.fill(oid, 4)
         self.r.poll_fills()
-        self.k.pos, self.p.pos = {"KXTEST-0": 4}, {"slug-0": -4}
+        self.k.pos, self.p.pos = {"KXTEST-0": 4}, {S0: -4}
         self.r.reconcile()
         self.assertIsNone(self.r.killed)
         self.k.pos = {"KXTEST-0": 7}  # someone else traded, or we missed a fill
@@ -388,7 +409,7 @@ class Parsing(unittest.TestCase):
         run, latest, plans = plan_rows(n=2)
         want, why = desired_orders(run, latest, plans, T0 + 10)
         self.assertEqual(why, "")
-        w = want["M|KXTEST-0|yes|slug-0"]
+        w = want[f"M|KXTEST-0|yes|{S0}"]
         self.assertEqual((w["raw_side"], w["px"], w["count"], w["hedge_raw"]), ("yes", 0.40, 10.0, "no"))
         self.assertAlmostEqual(w["hedge_limit"], 0.58)  # BUY_SHORT payload carries the YES price 0.42
 
@@ -397,7 +418,7 @@ class Parsing(unittest.TestCase):
         h = json.loads(latest[1]["payload"])
         h["price"]["value"] = "0.6494"  # NO limit 0.3506 -> 0.35
         latest[1]["payload"] = json.dumps(h)
-        self.assertEqual(desired_orders(run, latest, plans, T0 + 10)[0]["M|KXTEST-0|yes|slug-0"]["hedge_limit"], 0.35)
+        self.assertEqual(desired_orders(run, latest, plans, T0 + 10)[0][f"M|KXTEST-0|yes|{S0}"]["hedge_limit"], 0.35)
 
     def test_kalshi_no_side_order(self):
         run, latest, plans = plan_rows()
@@ -405,7 +426,7 @@ class Parsing(unittest.TestCase):
         rest.update(side="ask", price="0.6000")  # buy NO at 0.40 = sell YES at 0.60
         latest[0]["payload"] = json.dumps(rest)
         want, _ = desired_orders(run, latest, plans, T0 + 10)
-        self.assertEqual(want["M|KXTEST-0|yes|slug-0"]["raw_side"], "no")
+        self.assertEqual(want[f"M|KXTEST-0|yes|{S0}"]["raw_side"], "no")
 
 
 class DryVenues(unittest.TestCase):
@@ -561,6 +582,324 @@ class RealResults(Base):
         self.r.sync()
         self.assertIn("can't work out real results", self.r.note)
         self.assertEqual(self.k.orders, {})
+
+
+def plans_for(markets, count=10):
+    """The trader's files for [(kalshi ticker, hedge slug)], best first."""
+    run, latest, plans = plan_rows(n=len(markets), count=count)
+    for i, (tk, sl) in enumerate(markets):
+        key = f"M|{tk}|yes|{sl}"
+        plans[i].update(rest_id=tk, hedge_id=sl)
+        for leg, field, v in ((latest[2 * i], "ticker", tk), (latest[2 * i + 1], "marketSlug", sl)):
+            leg.update(hedge_key=key, payload=json.dumps(dict(json.loads(leg["payload"]), **{field: v})))
+    return run, latest, plans
+
+
+def markets(game, n, kind="asc"):
+    """n markets on one game, e.g. game 'LALMIN' -> KXA-27JAN15LALMIN-0."""
+    return [(f"KX{kind.upper()}-27JAN15{game}-{i}", slug(i, f"nba-{game[:3].lower()}-{game[3:].lower()}-2027-01-15", kind))
+            for i in range(n)]
+
+
+class Caps(Base):
+    """12 hedges in total, 2 per game, 4 props: waiting orders, fills and real positions all count."""
+
+    def resting(self):
+        return sorted(b["ticker"] for b in self.k.orders.values())
+
+    def later(self, s=20):
+        self.t[0] += s
+
+    def fill_all(self, oid, ratio=1.0):
+        n = float(self.k.orders[oid]["count"]) * ratio
+        tk = self.k.orders[oid]["ticker"]
+        self.fill(oid, n)
+        self.r.poll_fills()
+        if ratio == 1.0:
+            self.k.orders.pop(oid)
+        self.k.pos[tk] = self.k.pos.get(tk, 0) + n
+        return tk
+
+    def test_two_per_game(self):
+        self.src = plans_for(markets("LALMIN", 5) + markets("BOSNYK", 1))
+        self.r.sync()
+        self.assertEqual(self.resting(), ["KXASC-27JAN15BOSNYK-0", "KXASC-27JAN15LALMIN-0", "KXASC-27JAN15LALMIN-1"])
+        self.assertIn("2 open or waiting on this game (limit 2)", self.rows("live_orders.csv")[-2]["detail"])
+        n = len(self.rows("live_orders.csv"))
+        self.r.sync()
+        self.assertEqual(len(self.rows("live_orders.csv")), n)  # the same refusal is logged once
+
+    def test_four_props_but_game_lines_go_on(self):
+        self.src = plans_for([m for g in ("AAABBB", "CCCDDD", "EEEFFF", "GGGHHH") for m in markets(g, 2, "astatc")]
+                             + markets("IIIJJJ", 1))
+        self.r.sync()
+        self.assertEqual(sum("ASTATC" in t for t in self.resting()), 4)
+        self.assertIn("KXASC-27JAN15IIIJJJ-0", self.resting())
+
+    def test_twelve_in_total(self):
+        self.k.cash_by_shard, self.p.cash = {3: 1000.0}, 1000.0
+        self.src = plan_rows(n=15)
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 12)
+
+    def test_filled_market_is_not_refilled(self):
+        for _ in range(4):
+            self.r.sync()
+            for oid in list(self.k.orders):
+                self.fill_all(oid)
+            self.later()
+        self.assertEqual(self.k.n, 1)
+
+    def test_partly_filled_order_is_not_replaced(self):
+        self.r.sync()
+        self.fill_all(next(iter(self.k.orders)), 0.4)
+        self.later()
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)  # the rest of it keeps waiting
+        self.src = plan_rows(rest_px=0.41)  # the trader wants a new price: cancelled, and no fresh 10 on top of the 4
+        self.r.sync()
+        self.later()
+        self.r.sync()
+        self.assertEqual((self.k.n, self.k.orders), (1, {}))
+
+    def test_fills_count_with_waiting_orders(self):
+        self.src = plans_for(markets("LALMIN", 3))
+        self.r.sync()
+        self.fill_all(next(iter(self.k.orders)))
+        self.later()
+        self.r.sync()
+        self.assertEqual(self.k.n, 2)
+
+    def test_caps_hold_after_restart_and_after_reset(self):
+        self.src = plans_for(markets("LALMIN", 4))
+        self.r.sync()
+        for oid in list(self.k.orders):
+            self.fill_all(oid)
+        self.p.pos = {sl: -10 for _, sl in markets("LALMIN", 2)}
+        for wipe in (False, True):
+            if wipe:  # --reset deletes the state file; the logs and the venues still know
+                (Path(self.tmp.name) / "live_state.json").unlink()
+            self.later()
+            self.r = self.make()
+            self.r.sync()
+            self.assertEqual(self.k.n, 2)
+
+    def test_position_alone_counts(self):
+        """A fill we never logged (lost answer, crash): the venue's position is enough."""
+        self.src = plans_for(markets("LALMIN", 2))
+        self.r.sync()
+        self.k.orders.clear()
+        self.k.pos = {tk: 10 for tk, _ in markets("LALMIN", 2)}
+        (Path(self.tmp.name) / "live_state.json").unlink()
+        self.r = self.make()
+        self.src = plans_for(markets("LALMIN", 5))
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+
+    def test_position_counts_after_the_game_until_it_settles(self):
+        self.src = plans_for(markets("LALMIN", 1))
+        self.r.sync()
+        self.fill_all(next(iter(self.k.orders)))
+        self.t[0] += 24 * 3600
+        self.r.read_positions()
+        self.assertEqual(len(self.r.held()), 1)
+        self.k.pos = {}
+        self.r.read_positions()
+        self.assertEqual(self.r.held(), {})  # settled and paid out: the slot is free again
+
+    def test_users_own_positions_do_not_count(self):
+        self.k.pos = {f"KXBTC15M-{i}": 5 for i in range(20)}
+        self.p.pos = {"crossd-x": 40.45}
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+
+    def test_unreadable_positions_place_nothing(self):
+        for venue in (self.k, self.p):
+            real, venue.positions = venue.positions, lambda: None
+            self.r.sync()
+            self.assertEqual(self.k.orders, {})
+            self.assertIn("can't count what is open", self.r.note)
+            self.assertIsNone(self.r.count_open())  # unknown, not zero
+            venue.positions = real
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+
+    def test_failed_position_read_places_nothing(self):
+        def down():
+            raise ApiError("HTTP 503")
+        self.r.sync()  # an earlier good read must not be reused
+        self.k.orders.clear()
+        self.r.resting.clear()
+        self.later()
+        self.k.positions = down
+        self.r.guarded(self.r.sync)
+        self.assertEqual(self.k.n, 1)
+
+    def test_unreadable_order_log_places_nothing(self):
+        (Path(self.tmp.name) / "live_orders.csv").write_text("nonsense\nx\n")
+        self.r = self.make()
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+
+    def test_late_fill_of_a_cancelled_order_is_not_doubled(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.fill(oid, 10)  # filled, but not seen yet when the price changes
+        self.src = plan_rows(rest_px=0.41)
+        self.r.sync()
+        self.assertEqual(self.k.n, 1)  # waits for a last fill to show up
+        self.r.poll_fills()
+        self.later(3)
+        self.r.sync()
+        self.assertEqual(self.k.n, 1)
+
+    def test_replacement_follows_within_seconds(self):
+        self.r.sync()
+        self.src = plan_rows(rest_px=0.41)
+        self.r.last["sync"] = self.t[0]
+        self.r.sync()
+        self.assertLessEqual(self.r.last["sync"] + lr.SYNC_S - self.t[0], 3)
+        self.later(3)
+        self.r.sync()
+        self.assertEqual((self.k.n, len(self.k.orders)), (2, 1))
+
+
+class GamesOff(Base):
+    G = "nba-aa0-bb-2027-01-15"
+
+    def test_waiting_order_is_cancelled_without_a_kill(self):
+        self.r.sync()
+        self.g.states[self.G] = ("off", "Kalshi says postponed")
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.assertIsNone(self.r.killed)
+        self.r.sync()
+        self.assertEqual(self.k.n, 1)
+
+    def test_position_on_a_postponed_game_kills(self):
+        self.src = plan_rows(n=2)
+        self.r.sync()
+        self.fill(next(iter(self.k.orders)), 4)
+        self.r.poll_fills()
+        self.g.states[self.G] = ("off", "Polymarket US says POST")
+        self.r.sync()
+        self.assertIn("a game we hold is off", self.r.killed["reason"])
+        self.assertEqual(self.k.orders, {})  # both games' orders
+
+    def test_found_by_the_position_check_when_the_trader_is_silent(self):
+        self.r.sync()
+        self.fill(next(iter(self.k.orders)), 10)
+        self.r.poll_fills()
+        self.k.pos, self.p.pos = {"KXTEST-0": 10}, {S0: -10}
+        self.g.states[self.G] = ("off", "Kalshi says cancelled")
+        self.r.reconcile()
+        self.assertIn("is off", self.r.killed["reason"])
+
+    def test_found_after_restart(self):
+        self.r.sync()
+        self.fill(next(iter(self.k.orders)), 10)
+        self.r.poll_fills()
+        self.r = self.make()
+        self.g.states[self.G] = ("off", "Kalshi says postponed")
+        self.r.sync()
+        self.assertIn("is off", self.r.killed["reason"])
+
+    def test_reset_is_not_undone_by_the_same_game(self):
+        self.test_position_on_a_postponed_game_kills()
+        state = Path(self.tmp.name) / "live_state.json"
+        argv, sys.argv = sys.argv, ["x", "--data-dir", self.tmp.name, "--reset"]
+        env, lr.load_env_files = lr.load_env_files, lambda demo=False: None
+        try:
+            lr.main()
+        finally:
+            sys.argv, lr.load_env_files = argv, env
+        self.assertEqual(json.loads(state.read_text()), {"off_killed": [self.G]})
+        self.t[0] += 60
+        self.r = self.make()
+        self.r.sync()
+        self.assertIsNone(self.r.killed)
+        self.assertEqual([b["ticker"] for b in self.k.orders.values()], ["KXTEST-1"])  # the other game only
+
+    def test_unhedged_fill_on_a_postponed_game_is_still_hedged(self):
+        self.r.sync()
+        self.p.fill_ratio = 0.0
+        self.fill(next(iter(self.k.orders)), 4)
+        self.r.poll_fills()
+        self.g.states[self.G] = ("off", "Kalshi says postponed")
+        self.r.reconcile()
+        self.assertIsNotNone(self.r.killed)
+        self.p.fill_ratio = 1.0
+        self.t[0] += 1
+        self.r.hedge_pending()
+        self.assertEqual(self.r.pending, [])
+
+    def test_unknown_or_started_game_takes_no_order(self):
+        for s in ("unknown", "started"):
+            self.g.states[self.G] = (s, "why")
+            self.r.sync()
+            self.assertEqual(self.k.orders, {})
+            self.assertIsNone(self.r.killed)
+        self.g.states.clear()
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+
+    def test_unknown_keeps_what_is_waiting(self):
+        self.r.sync()
+        self.g.states[self.G] = ("unknown", "can't read")
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+
+    def test_slug_without_a_game_takes_no_order(self):
+        self.src = plans_for([("KXTEST-0", "weird")])
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+
+
+class Reserve(Base):
+    def test_one_dollar_stays_on_the_exchange(self):
+        self.k.cash_by_shard = {3: 5.0}  # the order needs $4.05; $0.95 would be left
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.assertIn("$1.00 reserve", self.rows("live_orders.csv")[-1]["detail"])
+        self.k.cash_by_shard = {3: 5.10}
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+
+    def test_it_scales_with_the_bets(self):
+        self.r.limits = lr.trader.scaled(self.r.rules, 2.0)
+        self.k.cash_by_shard = {3: 5.10}
+        w = next(iter(desired_orders(*self.src, self.t[0])[0].values()))
+        self.assertIn("$2.00 reserve", self.r.kalshi_short(w))
+
+
+class Positions(unittest.TestCase):
+    """An error answer used to read as 'no positions'."""
+
+    def ask(self, venue, *answers):
+        real, seq = lr.signed, list(answers)
+        lr.signed = lambda *a, **k: seq.pop(0)
+        try:
+            return venue.positions()
+        finally:
+            lr.signed = real
+
+    def test_kalshi(self):
+        k = lr.KalshiLive()
+        p = lambda t, n: {"ticker": t, "position_fp": str(n)}  # noqa: E731
+        self.assertEqual(self.ask(k, (200, {"market_positions": [p("A", 3), p("B", 0)], "cursor": ""})), {"A": 3.0})
+        self.assertEqual(self.ask(k, (200, {"market_positions": [p("A", 3)], "cursor": "n"}),
+                                  (200, {"market_positions": [p("C", -2)]})), {"A": 3.0, "C": -2.0})
+        self.assertIsNone(self.ask(k, (400, {"error": "x"})))
+        self.assertIsNone(self.ask(k, (200, {})))
+        self.assertIsNone(self.ask(k, (200, {"market_positions": [p("A", 3)], "cursor": "n"}), (404, {"error": "x"})))
+
+    def test_pmus(self):
+        k = lr.PmusLive()
+        self.assertEqual(self.ask(k, (200, {"positions": {"s": {"netPosition": "-4"}}, "eof": True})), {"s": -4.0})
+        self.assertEqual(self.ask(k, (200, {})), {})
+        self.assertIsNone(self.ask(k, (404, {"error": "x"})))
+        self.assertEqual(self.ask(k, (200, {"positions": {"s": {"netPosition": "1"}}, "eof": False, "nextCursor": "a"}),
+                                  (200, {"positions": {"t": {"netPosition": "2"}}, "eof": True})), {"s": 1.0, "t": 2.0})
 
 
 class Private(unittest.TestCase):
