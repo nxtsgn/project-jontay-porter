@@ -11,10 +11,11 @@ Both are claude.ai "Data" artifacts, private to the owner.
 Archiving the paper page changed nothing in the bot. The collector still runs the paper tests, and the learner, the fill-rate
 ranking and the post-mortems read that data straight from the `price-data` branch, never from a dashboard.
 
-The live logs stay on the Oracle server (this repo is public), so two jobs refresh the page:
+The live logs stay on the Oracle server (this repo is public), so:
 
-- the hourly cloud routine: the three paper datasets (paper_summary, learning, postmortem)
-- an hourly task in the Claude app on the owner's Mac: the six live_* datasets, after copying the logs over ssh
+- the hourly cloud routine refreshes the three paper datasets (paper_summary, learning, postmortem)
+- the six live_* datasets have no automatic refresh yet; update them by hand as below. Any automatic refresh must run in the
+  cloud, not on the owner's Mac.
 
 By hand:
 
