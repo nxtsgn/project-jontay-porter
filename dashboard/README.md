@@ -11,11 +11,17 @@ Both are claude.ai "Data" artifacts, private to the owner.
 Archiving the paper page changed nothing in the bot. The collector still runs the paper tests, and the learner, the fill-rate
 ranking and the post-mortems read that data straight from the `price-data` branch, never from a dashboard.
 
-The hourly cloud routine runs:
+The live logs stay on the Oracle server (this repo is public), so two jobs refresh the page:
 
+- the hourly cloud routine: the three paper datasets (paper_summary, learning, postmortem)
+- an hourly task in the Claude app on the owner's Mac: the six live_* datasets, after copying the logs over ssh
+
+By hand:
+
+    scp 'ubuntu@SERVER:~/hedger-data/live_*' /tmp/live-logs/
     git fetch --depth 1 --filter=blob:none origin +price-data:refs/remotes/origin/price-data +hedger-data:refs/remotes/origin/hedger-data
     mkdir -p /tmp/pd/data/paper && git archive origin/price-data:data/paper | tar -x -C /tmp/pd/data/paper
     python scripts/dashboard_export.py --data /tmp/pd/data --out /tmp/dash
-    python scripts/live_export.py --data /tmp/pd/data --out /tmp/live
+    python scripts/live_export.py --data /tmp/pd/data --hedger /tmp/live-logs --out /tmp/live
 
-Account balances are never written to this repo (it is public).
+Live orders, fills, status and account balances are never written to this repo (it is public).

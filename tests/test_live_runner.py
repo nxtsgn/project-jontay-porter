@@ -244,10 +244,10 @@ class Hedging(Base):
         self.r.poll_fills()
         self.assertEqual(len(self.r.pending), 1)
         self.p.fill_ratio = 0.0
-        self.t[0] += 30
+        self.t[0] += 10
         self.r.hedge_pending()
         self.assertIsNone(self.r.killed)
-        self.t[0] += 120
+        self.t[0] += 6
         self.r.hedge_pending()
         self.assertIn("unhedged", self.r.killed["reason"])
         self.assertEqual(self.k.orders, {})  # every resting order cancelled
@@ -427,6 +427,162 @@ class DryVenues(unittest.TestCase):
         self.assertEqual(got, 5.0)
         self.assertAlmostEqual(avg, (2 * 0.55 + 3 * 0.57) / 5)
         self.assertEqual(p.buy_ioc("s", "no", 0.58, 10)[0], 0.0)  # depth already taken in the last minute
+
+
+class Fast(Base):
+    """The fill feed's bell makes the runner hedge between two requests of whatever else it is doing."""
+
+    def test_bell_hedges_in_the_middle_of_placing_orders(self):
+        self.src = plan_rows(n=3)
+        real, log = self.k.place, []
+
+        def place(body):
+            out = real(body)
+            log.append("place")
+            if len(log) == 1:  # the first order fills while the others are still to be placed
+                self.fill(out[0], 4)
+                self.r.bell.set()
+            return out
+        self.k.place = place
+        hedge = self.p.buy_ioc
+        self.p.buy_ioc = lambda *a: (log.append("hedge"), hedge(*a))[1]
+        self.r.sync()
+        self.assertEqual(log, ["place", "hedge", "place", "place"])
+
+    def test_nothing_new_is_placed_while_a_fill_is_unhedged(self):
+        self.src = plan_rows(n=1)
+        self.r.sync()
+        self.p.fill_ratio = 0.0
+        self.fill(next(iter(self.k.orders)), 4)
+        self.r.poll_fills()
+        self.src = plan_rows(n=3)
+        self.r.sync()
+        self.assertEqual(self.k.n, 1)
+
+    def test_late_remainder_is_retried_calmly(self):
+        self.r.sync()
+        self.p.fill_ratio = 0.0
+        self.fill(next(iter(self.k.orders)), 4)
+        self.r.poll_fills()
+        self.t[0] += 16
+        self.r.hedge_pending()
+        n = len(self.p.calls)
+        for _ in range(8):
+            self.t[0] += 0.5
+            self.r.hedge_pending()
+        self.assertLessEqual(len(self.p.calls), n + 1)
+        self.assertEqual(len(self.rows("live_fills.csv")), 1)
+
+    def test_bell_without_a_fill_is_harmless(self):
+        self.r.bell.set()
+        self.r.tend()
+        self.assertFalse(self.r.bell.is_set())
+
+    def test_epoch_keeps_fractions(self):
+        self.assertAlmostEqual(lr.epoch("2026-12-18T01:00:00.25Z") - lr.epoch("2026-12-18T01:00:00Z"), 0.25)
+
+
+class RealResults(Base):
+    def log_fill(self, hedged=10, avg=0.5, left=0.0, px=0.4, qty=10, hours_to_game=-5, fid="a", at=None, mode="live", ticker="KXTEST-9"):
+        row = dict(mode=mode, fill_id=fid, kalshi_order_id="o", fill_ts=lr.now_iso(self.t[0] if at is None else at), ticker=ticker,
+                   raw_side="yes", fill_px=px, fill_qty=qty, kalshi_fee=0, hedged_qty=hedged, hedge_avg_px=avg, pmus_fee=0,
+                   unhedged_qty=left, event_time=lr.now_iso(self.t[0] + hours_to_game * 3600))
+        self.r.log("live_fills.csv", lr.FILL_FIELDS, row)
+
+    def test_base_size_with_no_results(self):
+        self.r.sync()
+        self.assertEqual((self.r.size, float(next(iter(self.k.orders.values()))["count"])), (1.0, 10))
+
+    def test_dry_run_results_do_not_count(self):
+        self.log_fill(hedged=0, left=10, px=0.9, mode="dry_run")
+        self.r.sync()
+        self.assertEqual(self.r.real["result"], 0)
+
+    def test_daily_loss_stop_pauses_until_tomorrow(self):
+        self.r.sync()
+        self.log_fill(hedged=0, left=20, qty=20, px=0.3, hours_to_game=5)  # $6 unhedged, counted as lost
+        self.r.sync()
+        self.assertIn("daily loss stop", self.r.note)
+        self.assertEqual(self.k.orders, {})
+        self.assertIsNone(self.r.killed)
+        self.t[0] += 24 * 3600
+        self.r.results()
+        self.assertEqual(self.r.loss_stop, "")
+
+    def test_total_loss_stop_kills_until_reset(self):
+        self.r.sync()
+        self.log_fill(hedged=0, left=40, qty=40, px=0.4, hours_to_game=5, at=self.t[0] - 2 * 86400)  # $16, two days ago
+        self.r.sync()
+        self.assertIn("below their high", self.r.killed["reason"])
+        self.assertEqual(self.k.orders, {})
+        self.r = self.make()
+        self.assertIsNotNone(self.r.killed)
+
+    def test_losses_shrink_orders(self):
+        self.log_fill(hedged=0, left=5, qty=5, px=0.4, hours_to_game=5)  # $2 down: equity $98
+        self.r.sync()
+        self.assertEqual(self.r.size, 0.9)
+        self.assertEqual(float(next(iter(self.k.orders.values()))["count"]), 9)
+        self.r.sync()
+        self.assertEqual(self.k.n, 1)  # not replaced on every sync
+
+    def test_profit_counts_only_once_the_game_is_over(self):
+        self.log_fill(hedged=200, avg=0.5, qty=200, hours_to_game=5)  # +$20 locked
+        self.r.results()
+        self.assertEqual(self.r.size, 1.0)
+        self.t[0] += 10 * 3600
+        self.r.results()
+        self.assertEqual(self.r.size, 1.2)
+
+    def test_growth_needs_hedge_depth(self):
+        self.log_fill(hedged=500, avg=0.5, qty=500)  # +$50: 1.5x
+        self.book = [(0.55, 18.0)]
+        self.r.sync()
+        self.assertEqual(float(next(iter(self.k.orders.values()))["count"]), 12)  # 18 deep / 1.5, not 15
+        self.r.sync()
+        self.assertEqual(self.k.n, 1)
+
+    def test_settled_leftover_stops_counting_as_lost(self):
+        real = lr.kalshi_settlement
+        try:
+            self.log_fill(hedged=0, left=10, px=0.4)
+            lr.kalshi_settlement = lambda tk: None
+            self.r.results()
+            self.assertEqual(self.r.real["result"], -4.0)
+            lr.kalshi_settlement = lambda tk: 1.0
+            self.t[0] += 601
+            self.r.results()
+            self.assertEqual(self.r.real["result"], 6.0)
+        finally:
+            lr.kalshi_settlement = real
+
+    def test_unreadable_results_stop_new_orders(self):
+        (Path(self.tmp.name) / "live_fills.csv").write_text("mode,fill_id\nlive,x\n")
+        self.r.sync()
+        self.assertIn("can't work out real results", self.r.note)
+        self.assertEqual(self.k.orders, {})
+
+
+class Private(unittest.TestCase):
+    def test_live_logs_are_never_pushed(self):
+        import hedger
+        self.assertFalse([n for n in hedger.PUBLISHED if n.startswith("live_")])
+        with tempfile.TemporaryDirectory() as t:
+            d, remote = Path(t) / "d", Path(t) / "r"
+            hedger.git("init", "-q", "--bare", str(remote), cwd=t)
+            hedger.git("init", "-q", str(d), cwd=t)
+            for k, v in (("user.name", "t"), ("user.email", "t@t")):
+                hedger.git("config", k, v, cwd=d)
+            hedger.git("remote", "add", "origin", str(remote), cwd=d)
+            (d / "live_fills.csv").write_text("x")
+            hedger.git("add", ".", cwd=d)
+            hedger.git("commit", "-qm", "old", cwd=d)
+            h = hedger.Hedger.__new__(hedger.Hedger)
+            h.data_dir = d
+            h.push()
+            files = hedger.git("ls-tree", "--name-only", "hedger-data", cwd=remote).stdout.split()
+            self.assertEqual(files, ["status.json"])
+            self.assertTrue((d / "live_fills.csv").exists())  # still on the server
 
 
 if __name__ == "__main__":

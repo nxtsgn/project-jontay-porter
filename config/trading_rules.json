@@ -19,7 +19,7 @@
     "step": 0.1,
     "min_scale": 0.5,
     "max_scale": 3.0,
-    "_note": "every dollar limit (bankroll per venue, reserve, cost per leg, prop cost per leg, unhedged exposure, loss limits) and max_contracts is multiplied by equity / $100, rounded down to the step. Equity = $100 + SETTLED results of trades the bot chose - unhedged positions still open (counted as lost). So bets grow 10% for every $10 of settled profit and shrink the same way on losses. Edges, position counts and time limits don't scale. max_scale caps growth (3.0 = bets up to 3x today's); raise it once the results justify it"
+    "_note": "every dollar limit (bankroll per venue, reserve, cost per leg, prop cost per leg, unhedged exposure, loss limits) and max_contracts is multiplied by equity / $100, rounded down to the step. Equity = $100 + SETTLED REAL results of the live bot (paper results until it went live on 2026-12-17) - unhedged positions still open (counted as lost). So bets grow 10% for every $10 of settled profit and shrink the same way on losses. Edges, position counts and time limits don't scale. max_scale caps growth (3.0 = bets up to 3x today's); raise it once the results justify it"
   },
 
   "per_hedge": {
@@ -42,7 +42,7 @@
     "max_open_hedges": 12,
     "max_open_per_game": 2,
     "max_unhedged_exposure": 5.0,
-    "max_unhedged_minutes": 2,
+    "max_unhedged_seconds": 15,
     "max_prop_hedges_open": 4,
     "max_cost_per_prop_leg": 5.0
   },
@@ -77,7 +77,7 @@
       "a venue's positions differ from the bot's books (seen twice in a row, 1 minute apart)",
       "unhedged exposure above max_unhedged_exposure",
       "the STOP file on the server (~/.config/jontay/STOP)",
-      "an unhedged leg older than max_unhedged_minutes that cannot be hedged within max_hedge_slippage_cents",
+      "an unhedged leg older than max_unhedged_seconds that cannot be hedged within max_hedge_slippage_cents",
       "a game we hold is postponed or cancelled",
       "total_drawdown_kill reached"
     ],

@@ -412,7 +412,10 @@ def cycle(taker_opps, maker_plans, ts, rules=None):
     settled, settled_today, open_risk = rules_pnl(now, outcomes)
     start = base["bankroll"]["kalshi_start"] + base["bankroll"]["polymarket_us_start"]
     equity = start + settled - open_risk
-    k = scale_for(base, equity)
+    # Once the rules say live, paper results no longer size bets or stop trading: orders are planned at the base size, and
+    # live_runner.py scales and stops them on real results (which never leave the server). Equity is still logged.
+    real = base["mode"] == "live"
+    k = 1.0 if real else scale_for(base, equity)
     rules = scaled(base, k)
     book = Book(rules, now)
     rej, status = Counter(), "ok"
@@ -420,9 +423,9 @@ def cycle(taker_opps, maker_plans, ts, rules=None):
     peak = max([start, equity] + [f(r.get("equity")) for r in _read(RUNS) if r.get("equity") and r["ts_utc"] >= EQUITY_RESET_TS])
     if kill_switch_off():
         status = "KILLED (TRADING_ENABLED=false): would cancel all open orders on both venues"
-    elif peak - equity >= ll["total_drawdown_kill"]:
+    elif not real and peak - equity >= ll["total_drawdown_kill"]:
         status = f"KILLED (down ${peak - equity:.2f} from the ${peak:.2f} high): would cancel all open orders and wait for a reset"
-    elif -settled_today >= ll["daily_loss_stop"]:
+    elif not real and -settled_today >= ll["daily_loss_stop"]:
         status = f"DAILY STOP (lost ${-settled_today:.2f} today)"
     t_acc, m_acc = [], []
     if status == "ok":

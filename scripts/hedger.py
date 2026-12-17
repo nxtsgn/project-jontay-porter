@@ -296,16 +296,21 @@ class Hedger:
         # heartbeat: the post-mortem flags the hedger as blind when this goes stale
         (d / "status.json").write_text(json.dumps({"last_sync_ok": getattr(self, "last_sync_ok", None),
                                                    "pushed_at": now_iso()}) + "\n")
-        logs = [n for n in ("fast_hedges.csv", "gap_episodes.csv", "reverse_hedges.csv", "status.json", "live_orders.csv",
-                        "live_fills.csv", "live_status.json") if (d / n).exists()]
+        logs = [n for n in PUBLISHED if (d / n).exists()]
         if not (d / ".git").exists() or not logs:
             return
+        # the branch is public: the live bot's real orders, fills and status stay on this server (removed 2026-12-17)
+        git("rm", "-q", "--cached", "--ignore-unmatch", *PRIVATE, cwd=d)
         git("add", *logs, cwd=d)
         if git("diff", "--cached", "--quiet", cwd=d).returncode != 0:
             git("commit", "-qm", f"hedger {now_iso()}", cwd=d)
             r = git("push", "-q", "origin", "HEAD:hedger-data", cwd=d)
             if r.returncode != 0:
                 print(f"WARN push failed: {r.stderr.strip()[:200]}", file=sys.stderr)
+
+
+PUBLISHED = ("fast_hedges.csv", "gap_episodes.csv", "reverse_hedges.csv", "status.json")
+PRIVATE = ("live_orders.csv", "live_fills.csv", "live_status.json", "live_state.json")
 
 
 def code_changed():

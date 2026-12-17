@@ -20,20 +20,22 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pmus_readonly import auth_headers  # noqa: E402
 
 HOST, PATH = "api.polymarket.us", "/v1/ws/markets"
 MAX_SLUGS = 100  # per subscription (docs)
 
 
 class MarketSocket:
-    def __init__(self, timeout=30):
-        raw = socket.create_connection((HOST, 443), timeout=timeout)
-        self.s = ssl.create_default_context().wrap_socket(raw, server_hostname=HOST)
+    def __init__(self, timeout=30, host=HOST, path=PATH, headers=None):
+        if headers is None:
+            from pmus_readonly import auth_headers
+            headers = auth_headers(path)
+        raw = socket.create_connection((host, 443), timeout=timeout)
+        self.s = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
         key = base64.b64encode(os.urandom(16)).decode()
-        hdrs = {"Host": HOST, "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Key": key,
-                "Sec-WebSocket-Version": "13", **auth_headers(PATH)}
-        self.s.sendall((f"GET {PATH} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in hdrs.items()) + "\r\n").encode())
+        hdrs = {"Host": host, "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Key": key,
+                "Sec-WebSocket-Version": "13", **headers}
+        self.s.sendall((f"GET {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in hdrs.items()) + "\r\n").encode())
         resp = b""
         while b"\r\n\r\n" not in resp:
             chunk = self.s.recv(4096)

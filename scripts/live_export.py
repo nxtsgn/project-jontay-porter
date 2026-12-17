@@ -1,15 +1,16 @@
 """Export the LIVE (real money) results as small CSV tables for the private live dashboard on claude.ai.
 
-Reads the Oracle server's logs from the hedger-data branch, or from --hedger DIR, plus the paper data for names and the
-trader's own numbers. Only rows with mode=live count; dry-run rows in the same files are ignored.
+Reads the Oracle server's live logs from --hedger DIR (copied over ssh; they are never published, this repo is public),
+plus the paper data for names and the trader's own numbers. Only rows with mode=live count; dry-run rows in the same files are ignored.
 
 Conservative: a contract left unhedged counts as a total loss of what it cost. The logs don't record how leftovers
 settle, so it stays counted as lost here even if it later wins. Kalshi's and Polymarket US's own statements are the
 final word on real profit.
 
-    git fetch --depth 1 --filter=blob:none origin +price-data:refs/remotes/origin/price-data +hedger-data:refs/remotes/origin/hedger-data
+    scp 'ubuntu@SERVER:~/hedger-data/live_*' /tmp/live-logs/
+    git fetch --depth 1 --filter=blob:none origin +price-data:refs/remotes/origin/price-data
     mkdir -p /tmp/pd/data/paper && git archive origin/price-data:data/paper | tar -x -C /tmp/pd/data/paper
-    python scripts/live_export.py --data /tmp/pd/data --out /tmp/live
+    python scripts/live_export.py --data /tmp/pd/data --hedger /tmp/live-logs --out /tmp/live
 """
 import argparse
 import csv
@@ -17,7 +18,6 @@ import io
 import json
 import re
 import statistics
-import subprocess
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dashboard_export as de  # noqa: E402
+import live_results  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WENT_LIVE = "2026-12-17T17:26:56Z"
@@ -40,12 +41,9 @@ def _iso(d):
     return d.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def read_hedger(name, folder=None):
-    if folder:
-        p = Path(folder) / name
-        return p.read_text() if p.exists() else ""
-    r = subprocess.run(["git", "show", f"origin/hedger-data:{name}"], capture_output=True, text=True, cwd=ROOT)
-    return r.stdout if r.returncode == 0 else ""
+def read_hedger(name, folder):
+    p = Path(folder) / name
+    return p.read_text() if p.exists() else ""
 
 
 def live_rows(text):
@@ -60,31 +58,20 @@ def describe(ticker):
 
 
 def fill_table(rows):
-    """One row per Kalshi fill. A fill can have several log rows (first try, then retries): hedges add up, its Kalshi
-    fee counts once."""
-    groups = defaultdict(list)
-    for r in rows:
-        groups[r["fill_id"]].append(r)
+    """One row per Kalshi fill, counted conservatively (live_results.per_fill adds up retries)."""
     out = []
-    for fid, g in groups.items():
-        a = g[0]
-        qty, px, fee = _f(a["fill_qty"]), _f(a["fill_px"]), _f(a["kalshi_fee"])
-        hedged = min(qty, sum(_f(r["hedged_qty"]) for r in g))
-        spend = sum(_f(r["hedged_qty"]) * _f(r["hedge_avg_px"]) for r in g)
-        pfee = sum(_f(r["pmus_fee"]) for r in g)
-        left = max(0.0, round(qty - hedged, 4))
-        left = 0.0 if left < 0.01 else left
-        locked = (1 - px) * hedged - spend - pfee - fee
-        who, market = describe(a["ticker"])
-        tried = [r for r in g if _f(r["hedged_qty"]) > 0]
+    for x in live_results.per_fill(rows):
+        a, left, locked = x["first"], round(x["left"], 2), x["locked"]
+        who, market = describe(x["ticker"])
         out.append(dict(
-            fill_time=_iso(_t(a["fill_ts"])), who=who, market=market, ticker=a["ticker"], side=a["raw_side"],
-            fill_price=px, filled=round(qty, 2), hedge_market=a["hedge_market"], hedge_side=a["hedge_side"],
-            hedge_price=round(spend / hedged, 4) if hedged else "", hedged=round(hedged, 2), unhedged=round(left, 2),
-            seconds_to_hedge=tried[-1]["seconds_to_hedge"] if tried and not left else "", fees=round(fee + pfee, 4),
-            locked=round(locked, 2), open_risk=round(left * px, 2), counted_as=round(locked - left * px, 2),
-            status="Hedged" if not left else ("Partly hedged" if hedged else "Unhedged"), game_start=a["event_time"],
-            order_id=a["kalshi_order_id"], fill_id=fid))
+            fill_time=_iso(x["filled_at"]), who=who, market=market, ticker=x["ticker"], side=x["side"], fill_price=x["px"],
+            filled=round(x["qty"], 2), hedge_market=a["hedge_market"], hedge_side=a["hedge_side"],
+            hedge_price=round(x["spend"] / x["hedged"], 4) if x["hedged"] else "", hedged=round(x["hedged"], 2), unhedged=left,
+            seconds_to_hedge=x["rows"][-1]["seconds_to_hedge"] if not left and len(x["rows"]) == 1 else "",
+            fees=round(x["fees"], 4), locked=round(locked, 2), open_risk=round(left * x["px"], 2),
+            counted_as=round(locked - left * x["px"], 2),
+            status="Hedged" if not left else ("Partly hedged" if x["hedged"] else "Unhedged"), game_start=x["event_time"],
+            order_id=a["kalshi_order_id"], fill_id=x["fill_id"]))
     return sorted(out, key=lambda r: r["fill_time"], reverse=True)
 
 
@@ -146,7 +133,7 @@ def skip_table(rows):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="the data/ folder from the price-data branch")
-    ap.add_argument("--hedger", help="folder with the server's logs (default: the hedger-data branch)")
+    ap.add_argument("--hedger", required=True, help="folder with a copy of the server's live_* logs")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     d, out = Path(a.data), Path(a.out)
@@ -154,7 +141,7 @@ def main():
     de.load_names(d / "paper")
     raw = read_hedger("live_status.json", a.hedger)
     if not raw:
-        sys.exit("no live_status.json: is the hedger-data branch fetched?")
+        sys.exit("no live_status.json in --hedger")
     st = json.loads(raw)
     rows = live_rows(read_hedger("live_orders.csv", a.hedger))
     fills = fill_table(live_rows(read_hedger("live_fills.csv", a.hedger)))
@@ -163,7 +150,8 @@ def main():
     rules = json.loads((ROOT / "config" / "trading_rules.json").read_text())
     runs = [r for r in de._read(d, "trader_runs.csv") if r["ts_utc"] >= WENT_LIVE]
     last = runs[-1] if runs else {}
-    k = _f(last.get("scale")) or 1.0
+    real = st.get("real") or {}  # written by the runner once its limits use real results
+    k = _f(real.get("bet_size") or last.get("scale")) or 1.0
     secs = [_f(f["seconds_to_hedge"]) for f in fills if f["seconds_to_hedge"] != ""]
     killed = st.get("killed")
     sent = [o for o in orders if o["state"] != "Refused"]
@@ -181,9 +169,12 @@ def main():
         trader_last_run=last.get("ts_utc", ""), trader_status=last.get("status", ""), trader_runs=len(runs),
         trader_looked_at=int(sum(_f(r["maker_candidates"]) for r in runs)), trader_picked=int(sum(_f(r["maker_accepted"]) for r in runs)),
         bet_scale=k, paper_equity=last.get("equity", ""), max_per_side=round(rules["per_hedge"]["max_cost_per_leg"] * k, 2),
-        max_unhedged=round(rules["portfolio"]["max_unhedged_exposure"], 2),
+        max_unhedged=real.get("max_unhedged", round(rules["portfolio"]["max_unhedged_exposure"], 2)),
         daily_loss_stop=round(rules["loss_limits"]["daily_loss_stop"] * k, 2),
-        drawdown_kill=round(rules["loss_limits"]["total_drawdown_kill"] * k, 2))
+        drawdown_kill=round(rules["loss_limits"]["total_drawdown_kill"] * k, 2),
+        limits_from="real" if real else "paper", today=real.get("today", ""), below_high=real.get("below_high", ""),
+        max_unhedged_seconds=rules["portfolio"].get("max_unhedged_seconds", "") if real else 120,
+        slowest_hedge=max(secs) if secs else "", fill_feed={True: "on", False: "off"}.get(st.get("fill_feed"), ""))
     de._write(out, "live_summary.csv", [summary], list(summary))
     de._write(out, "live_orders.csv", orders, ["sent_at", "who", "market", "ticker", "side", "price", "contracts", "cost", "filled",
                                                "state", "why", "order_id"])

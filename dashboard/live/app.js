@@ -39,6 +39,13 @@
   L('resting', 'resting', jp.count); L('speed', 'median_seconds_to_hedge', (v) => (jp.none(v) ? '—' : +v + ' s'));
   L('t-hedged', 'fills_hedged', jp.count); L('t-unh', 'unhedged_contracts', jp.count); L('t-rcost', 'resting_cost', jp.money);
   L('l-side', 'max_per_side', jp.money); L('l-scale', 'bet_scale', (v) => (+v).toFixed(1) + '×'); L('l-unh', 'max_unhedged', jp.money);
+  const secs = (v) => (jp.none(v) ? '—' : +(+v).toFixed(2) + ' s');
+  L('l-secs', 'max_unhedged_seconds', secs); L('t-slow', 'slowest_hedge', secs);
+  L('l-today', 'today', jp.signed); L('l-below', 'below_high', jp.money);
+  dash.draw('basis', () => {
+    const rs = jp.rows('live_summary'), from = rs && rs[0] ? rs[0].limits_from : '';
+    document.querySelectorAll('[data-basis]').forEach((e) => { e.hidden = e.dataset.basis !== from; });
+  });
   L('l-day', 'daily_loss_stop', jp.money); L('l-dd', 'drawdown_kill', jp.money);
   L('tr-looked', 'trader_looked_at', jp.count); L('tr-runs', 'trader_runs', jp.count); L('tr-picked', 'trader_picked', jp.count);
   const P = one('paper_summary', (rs) => rs.find((r) => r.view === 'within_rules'));

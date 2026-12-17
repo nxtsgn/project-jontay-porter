@@ -33,7 +33,7 @@
         <span class="cap">orders, tying up <span class="num" data-draw="t-rcost" data-source="live_summary" data-field="resting_cost" data-row="0">—</span></span></div>
       <div class="card" id="tile-speed"><span class="cap">Typical time to hedge</span>
         <span class="big" data-draw="speed" data-source="live_summary" data-field="median_seconds_to_hedge" data-row="0">—</span>
-        <span class="cap">Median, from Kalshi fill to Polymarket US hedge</span></div>
+        <span class="cap">Median, from Kalshi fill to Polymarket US hedge. Slowest: <span class="num" data-draw="t-slow" data-source="live_summary" data-field="slowest_hedge" data-row="0">—</span></span></div>
     </div>
   </section>
 
@@ -74,15 +74,18 @@
 
   <section class="section" id="limits">
     <h2>Safety limits</h2>
-    <p class="note">The daily loss stop, the drawdown stop and the bet size are still worked out from the paper results, not from real money won or lost. The checks on unhedged contracts do use real fills.</p>
+    <span data-draw="basis" data-source="live_summary"></span>
+    <p class="note" data-basis="paper" hidden>The running bot still works out its loss stops and bet size from the paper results. The version that uses real results starts when you restart the bot.</p>
+    <p class="muted" data-basis="real" hidden>The loss stops and the bet size use the bot's real results. Today's fills stand at <span class="num" data-draw="l-today" data-source="live_summary" data-field="today" data-row="0">—</span>, and results are <span class="num" data-draw="l-below" data-source="live_summary" data-field="below_high" data-row="0">—</span> below their high.</p>
     <div class="scroll">
       <table>
-        <thead><tr><th>Limit</th><th class="r">Set at</th><th>Based on</th></tr></thead>
+        <thead><tr><th>Limit</th><th class="r">Set at</th></tr></thead>
         <tbody>
-          <tr><td>Most spent per side of a trade</td><td class="r"><span class="num" data-draw="l-side" data-source="live_summary" data-field="max_per_side" data-row="0">—</span></td><td>Paper results set the size, now <span class="num" data-draw="l-scale" data-source="live_summary" data-field="bet_scale" data-row="0">—</span></td></tr>
-          <tr><td>Most left unhedged before everything stops</td><td class="r"><span class="num" data-draw="l-unh" data-source="live_summary" data-field="max_unhedged" data-row="0">—</span></td><td>Real fills</td></tr>
-          <tr><td>Loss in a day that pauses new orders</td><td class="r"><span class="num" data-draw="l-day" data-source="live_summary" data-field="daily_loss_stop" data-row="0">—</span></td><td>Paper results</td></tr>
-          <tr><td>Drop from the high that stops the bot</td><td class="r"><span class="num" data-draw="l-dd" data-source="live_summary" data-field="drawdown_kill" data-row="0">—</span></td><td>Paper results</td></tr>
+          <tr><td>Most spent per side of a trade, at <span class="num" data-draw="l-scale" data-source="live_summary" data-field="bet_scale" data-row="0">—</span> the base size</td><td class="r"><span class="num" data-draw="l-side" data-source="live_summary" data-field="max_per_side" data-row="0">—</span></td></tr>
+          <tr><td>Most left unhedged before everything stops</td><td class="r"><span class="num" data-draw="l-unh" data-source="live_summary" data-field="max_unhedged" data-row="0">—</span></td></tr>
+          <tr><td>Longest a fill can stay unhedged before everything stops</td><td class="r"><span class="num" data-draw="l-secs" data-source="live_summary" data-field="max_unhedged_seconds" data-row="0">—</span></td></tr>
+          <tr><td>Loss in a day that pauses new orders</td><td class="r"><span class="num" data-draw="l-day" data-source="live_summary" data-field="daily_loss_stop" data-row="0">—</span></td></tr>
+          <tr><td>Drop from the high that stops the bot</td><td class="r"><span class="num" data-draw="l-dd" data-source="live_summary" data-field="drawdown_kill" data-row="0">—</span></td></tr>
         </tbody>
       </table>
     </div>
@@ -114,7 +117,7 @@
 
   <section class="section split" id="reasoning">
     <h2>Paper results behind the bot's decisions</h2>
-    <p class="muted">Paper testing keeps running, and the bot still uses all of it: which kinds of orders fill, which ones pay, and how big to bet. Nothing in this section is real money.</p>
+    <p class="muted">Paper testing keeps running, and the bot still uses all of it: which kinds of orders fill and which ones pay. Nothing in this section is real money.</p>
     <p>Paper results within your limits stand at <b class="num" data-draw="p-total" data-source="paper_summary" data-field="conservative_total" data-where="view=within_rules">—</b> on a $100 bankroll after <span class="num" data-draw="p-days" data-source="paper_summary" data-field="days" data-where="view=within_rules">—</span> days and <span class="num" data-draw="p-fills" data-source="paper_summary" data-field="fills" data-where="view=within_rules">—</span> fills,
       from <span class="num" data-draw="p-plans" data-source="paper_summary" data-field="plans_checked" data-where="view=within_rules">—</span> test orders. Hedges locked in <span class="num" data-draw="p-locked" data-source="paper_summary" data-field="locked_30d" data-where="view=within_rules">—</span> of the last 30 days' <span class="num" data-draw="p-30" data-source="paper_summary" data-field="ret_30d" data-where="view=within_rules">—</span>. The rest was luck on unhedged leftovers.</p>
     <h2 id="learning">What it has learned</h2>

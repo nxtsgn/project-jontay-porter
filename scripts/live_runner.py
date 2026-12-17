@@ -6,15 +6,18 @@ Polymarket-US-hedge orders the collector's trader picked (data/paper/trader_late
   every 20 s  fetch the trader's latest run. Orders it no longer wants are cancelled, new ones placed (post-only, with an
               expiration so nothing is left behind if this process dies). A KILLED / DAILY STOP run, or no new run for
               8 minutes (collector stalled), cancels everything.
-  every 1.5 s read our Kalshi fills. On a fill, buy the hedge on Polymarket US at once: immediate-or-cancel at no worse
-              than plan price + max_hedge_slippage_cents. Whatever doesn't fill is retried every pass.
+  on a fill   Kalshi's private fill feed (websocket) rings a bell the moment an order fills. The runner drops what it is
+              doing between two requests, reads the fill and buys the hedge on Polymarket US: immediate-or-cancel at no
+              worse than plan price + max_hedge_slippage_cents. Whatever doesn't fill is retried twice a second. The
+              fills are also read every 1.5 s in case the feed is down.
   every 10 s  re-price the hedges of resting orders (round robin); cancel an order whose hedge would now lose money.
   every 60 s  (live) compare each venue's positions with our own count of fills and hedges.
 
 Kill switches (each cancels every resting order, keeps hedging what is already filled, and stops new orders until a
-person runs `--reset`): the trader's kill / loss stops, a STOP file (~/.config/jontay/STOP), 3 API errors in a row on
+person runs `--reset`): the trader's kill, total_drawdown_kill on REAL results, a STOP file (~/.config/jontay/STOP), 3 API errors in a row on
 either venue, an unhedged fill older than max_unhedged_minutes, unhedged exposure over max_unhedged_exposure, and a
-position mismatch between a venue and our books seen twice in a row.
+position mismatch between a venue and our books seen twice in a row. daily_loss_stop, also on real results, only pauses
+until the next day (Arizona). Real results also set the bet size: the trader plans base-size orders, scaled here.
 
 Mode. LIVE only if trader.live_allowed() passes: rules approved, mode "live", TRADING_ENABLED=true (in
 ~/.config/jontay/live.env), all four API keys present, the Polymarket US NO-price convention verified and
@@ -24,7 +27,7 @@ Every request the live runner would have sent is logged with sent=0.
 --kalshi-demo sends the Kalshi side to Kalshi's fake-money demo exchange (needs a demo key) while Polymarket US stays
 simulated, and needs no approval because no real money is involved.
 
-Logs (in --data-dir, pushed to hedger-data by hedger.py): live_orders.csv (every request), live_fills.csv (every fill and
+Logs (in --data-dir on the server only, never pushed: the repo is public): live_orders.csv (every request), live_fills.csv (every fill and
 its hedge), live_status.json (heartbeat, mode, kill reason).
 
     python scripts/live_runner.py --data-dir ~/hedger-data            # run forever
@@ -36,10 +39,13 @@ its hedge), live_status.json (heartbeat, mode, kill reason).
 import argparse
 import base64
 import csv
+import http.client
+import io
 import json
 import math
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -48,6 +54,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import live_results  # noqa: E402
 import trader  # noqa: E402
 import venues  # noqa: E402
 from find_arbs import fee, kalshi_maker_fee  # noqa: E402
@@ -67,6 +74,9 @@ ORDER_LIFE_S = 15 * 60  # resting orders expire on their own after this (safety 
 REFRESH_LEFT_S = 4 * 60  # replace a still-wanted order when less than this is left of its life
 STOP_BEFORE_START_S = 10 * 60
 MIN_PMUS_QTY = 0.01
+HEDGE_RETRY_S = 0.5  # while a fill is unhedged
+LATE_RETRY_S, LATE_LOG_S = 10, 600  # after max_unhedged_seconds (bot already stopped): keep trying, but calmly
+FEED_PATH, FEED_SILENT_S = "/trade-api/ws/v2", 25  # Kalshi pings its feed every 10 s; silent for longer = dead, reconnect
 GONE_KEEP_S = 30 * 60  # how long a cancelled/expired order's late fills are still recognised (and hedged)
 ORDER_FIELDS = ["ts", "mode", "sent", "action", "venue", "market", "side", "price", "qty", "ok", "order_id", "detail"]
 FILL_FIELDS = ["mode", "hedge_key", "kalshi_order_id", "fill_id", "fill_ts", "seen_ts", "hedged_ts", "seconds_to_hedge",
@@ -79,7 +89,10 @@ def now_iso(t=None):
 
 
 def epoch(s):
-    return datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+    """Epoch seconds, keeping the fraction (Kalshi's fill times have microseconds; hedge times are measured from them)."""
+    frac = s[19:].rstrip("Z")
+    return datetime.strptime(s[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp() \
+        + (float("0" + frac) if frac[:1] == "." and frac[1:].isdigit() else 0.0)
 
 
 def load_env_files(demo=False):
@@ -100,9 +113,36 @@ def load_env_files(demo=False):
 
 def public_get(url, params=None, timeout=10):
     q = ("?" + urllib.parse.urlencode(params)) if params else ""
-    req = urllib.request.Request(url + q, headers={"User-Agent": "jontay-live-runner", "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)
+    return json.loads(kept_get(url + q, {"User-Agent": "jontay-live-runner", "Accept": "application/json"}, timeout))
+
+
+_conns = threading.local()
+
+
+def kept_get(url, headers, timeout=10):
+    """GET over a connection kept open per host: about 25 ms instead of 100 ms, most of which was the TLS handshake. Only
+    reads go this way. A kept connection the server has dropped is replaced and the read repeated once; repeating an
+    ORDER like that could send it twice, so orders always use a connection of their own (urlopen in signed())."""
+    u = urllib.parse.urlsplit(url)
+    pool = _conns.__dict__.setdefault("pool", {})
+    for fresh in (False, True):
+        if fresh or u.netloc not in pool:
+            pool[u.netloc] = http.client.HTTPSConnection(u.netloc, timeout=timeout)
+        c = pool[u.netloc]
+        try:
+            c.request("GET", u.path + (f"?{u.query}" if u.query else ""), headers=headers)
+            r = c.getresponse()
+            raw = r.read()
+            if r.status >= 300:
+                raise urllib.error.HTTPError(url, r.status, r.reason, r.headers, io.BytesIO(raw))
+            return raw
+        except (http.client.HTTPException, OSError) as e:
+            if isinstance(e, urllib.error.HTTPError):  # an answer, not a broken connection
+                raise
+            c.close()
+            pool.pop(u.netloc, None)
+            if fresh or isinstance(e, TimeoutError):
+                raise urllib.error.URLError(e) from e
 
 
 class ApiError(Exception):
@@ -114,6 +154,17 @@ def signed(venue, method, base, path, query=None, body=None, timeout=10):
     hdr = (venues._kalshi_headers if venue == "kalshi" else venues._pmus_headers)(method, path)
     hdr["Accept"] = "application/json"
     url = base + path + (("?" + urllib.parse.urlencode(query)) if query else "")
+    if method == "GET":
+        try:
+            raw = kept_get(url, hdr, timeout)
+            return 200, (json.loads(raw) if raw else {})
+        except urllib.error.HTTPError as e:
+            text = e.read().decode(errors="replace")[:400]
+            if e.code in (400, 404, 409, 422):
+                return e.code, {"error": text}
+            raise ApiError(f"{venue} {method} {path}: HTTP {e.code} {text[:200]}") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise ApiError(f"{venue} {method} {path}: {e}") from e
     req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, headers=hdr, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -130,7 +181,7 @@ def signed(venue, method, base, path, query=None, body=None, timeout=10):
 
 def pmus_levels(slug, raw_yes):
     """Polymarket US public book for buying one side, as [(price of that side, qty)], cheapest first."""
-    md = (public_get(f"{PMUS_GATEWAY}/v1/markets/{slug}/book") or {}).get("marketData") or {}
+    md = (public_get(f"{PMUS_GATEWAY}/v1/markets/{slug}/book", timeout=4) or {}).get("marketData") or {}
     if raw_yes:
         lv = [(float(x["px"]["value"]), float(x["qty"])) for x in md.get("offers") or []]
     else:
@@ -372,6 +423,38 @@ class PmusDry:
         return None
 
 
+class FillFeed(threading.Thread):
+    """Kalshi's private fill feed. It only rings `bell`; the fill itself is then read over REST, so there is one path that
+    books and hedges a fill and it can't be hedged twice. If the feed is down the 1.5 s reads still find every fill."""
+
+    def __init__(self, bell):
+        super().__init__(daemon=True, name="fill-feed")
+        self.bell, self.up = bell, False
+
+    def run(self):
+        from pmus_ws import MarketSocket
+        while True:
+            t = time.time()
+            try:
+                hdr = venues._kalshi_headers("GET", FEED_PATH)
+                hdr.pop("Content-Type", None)
+                ws = MarketSocket(FEED_SILENT_S, urllib.parse.urlsplit(KALSHI_PROD).netloc, FEED_PATH, hdr)
+                ws.send_json({"id": 1, "cmd": "subscribe", "params": {"channels": ["fill"]}})
+                while True:
+                    kind = ws.recv().get("type")
+                    if kind == "subscribed":
+                        self.up = True
+                        self.bell.set()  # catch anything that filled while we were not connected
+                    elif kind == "fill":
+                        self.bell.set()
+                    elif kind == "error":
+                        raise ConnectionError("subscription refused")
+            except Exception as e:  # noqa: BLE001  (reconnect; the 1.5 s reads carry on meanwhile)
+                self.up = False
+                print(f"{now_iso()} fill feed down ({e!r}), reconnecting", file=sys.stderr)
+                time.sleep(1 if time.time() - t > 60 else 10)
+
+
 # ======================================================================================================== source
 def git_source():
     """The trader's latest run from the price-data branch: (run row, chosen rest+hedge legs, plans by key). Reads the
@@ -446,6 +529,10 @@ class Runner:
         self.last = dict(sync=0.0, reprice=0.0, reconcile=0.0, status=0.0)
         self.note = ""
         self._had_pending = bool(self.pending)
+        self.bell, self.feed = threading.Event(), None
+        # real results: bet size, daily loss stop and total loss stop (see results())
+        self.peak, self.settled, self.settle_tried = st.get("peak"), dict(st.get("settled", {})), {}
+        self.size, self.limits, self.loss_stop, self.real = 1.0, self.rules, "", {}
 
     # ------------------------------------------------------------------ rules
     def ph(self, k, d=None):
@@ -474,7 +561,8 @@ class Runner:
         unhedged = sum(x["left"] for x in self.pending)
         (self.dir / "live_status.json").write_text(json.dumps(dict(
             at=now_iso(self.clock()), mode=self.mode, killed=self.killed, resting=len(self.resting),
-            unhedged_contracts=round(unhedged, 2), note=self.note,
+            unhedged_contracts=round(unhedged, 2), note=self.note, real=self.real,
+            fill_feed=bool(self.feed and self.feed.up),
             gate=trader.live_allowed(self.rules) if self.mode != "live" else True), indent=1) + "\n")
 
     # ------------------------------------------------------------------ calls with error counting
@@ -493,7 +581,7 @@ class Runner:
     # ------------------------------------------------------------------ kill
     def save(self):
         self.state_file.write_text(json.dumps(dict(
-            mode=self.mode, killed=self.killed, pending=self.pending, orders={**self.gone, **self.resting},
+            mode=self.mode, killed=self.killed, peak=self.peak, settled=self.settled, pending=self.pending, orders={**self.gone, **self.resting},
             seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
             book={f"{v}|{m}": q for (v, m), q in self.book.items()}), indent=1) + "\n")
 
@@ -537,9 +625,48 @@ class Runner:
         if STOP_FILE.exists():
             return f"STOP file {STOP_FILE}"
         unhedged_usd = sum(x["left"] * x["fill_px"] for x in self.pending)
-        if unhedged_usd > self.pf("max_unhedged_exposure", 5.0):
+        if unhedged_usd > self.limits["portfolio"].get("max_unhedged_exposure", 5.0):
             return f"unhedged exposure ${unhedged_usd:.2f} over the limit"
-        return ""
+        return self.loss_stop
+
+    # ------------------------------------------------------------------ real results
+    def results(self):
+        """Bet size and loss stops from what the live bot really won and lost. Anything unreadable stops new orders."""
+        try:
+            now = datetime.fromtimestamp(self.clock(), timezone.utc)
+            fills = live_results.read(self.dir / "live_fills.csv", self.mode)
+            for x in fills:
+                if x["left"] and live_results.game_over(x, now) and x["ticker"] not in self.settled \
+                        and self.clock() - self.settle_tried.get(x["ticker"], 0) > 600:
+                    self.settle_tried[x["ticker"]] = self.clock()
+                    yes = kalshi_settlement(x["ticker"])
+                    if yes is not None:
+                        self.settled[x["ticker"]] = yes
+            total, today = live_results.totals(fills, now, self.settled)
+        except Exception as e:  # noqa: BLE001
+            self.loss_stop = f"can't work out real results: {e!r}"
+            return
+        b = self.rules["bankroll"]
+        equity = b["kalshi_start"] + b["polymarket_us_start"] + total
+        peak = max(equity, self.peak if self.peak is not None else equity)
+        if peak != self.peak:
+            self.peak = peak
+            self.save()
+        self.size = trader.scale_for(self.rules, equity)
+        self.limits = trader.scaled(self.rules, self.size)
+        ll = self.limits["loss_limits"]
+        self.real = dict(result=round(total, 2), today=round(today, 2), below_high=round(peak - equity, 2), bet_size=self.size,
+                         max_per_side=self.limits["per_hedge"]["max_cost_per_leg"],
+                         max_unhedged=self.limits["portfolio"]["max_unhedged_exposure"],
+                         daily_loss_stop=ll["daily_loss_stop"], drawdown_kill=ll["total_drawdown_kill"])
+        self.loss_stop = f"daily loss stop: ${-today:.2f} lost today" if -today >= ll["daily_loss_stop"] else ""
+        if peak - equity >= ll["total_drawdown_kill"] and not self.killed:
+            self.kill(f"real results are ${peak - equity:.2f} below their high (limit ${ll['total_drawdown_kill']:.2f})")
+
+    def sized(self, w):
+        """The trader plans at base size; scale to the size real results allow. None if that is too small to trade."""
+        n = live_results.whole(w["count"] * self.size) if self.size != 1.0 else w["count"]
+        return dict(w, count=float(n), base=w["count"]) if n >= self.ph("min_contracts", 1) else None
 
     # ------------------------------------------------------------------ orders
     def sync(self):
@@ -549,6 +676,7 @@ class Runner:
         run, latest, plans = src
         now = self.clock()
         want, why = desired_orders(run, latest, plans, now)
+        self.results()
         stop = self.blocked()
         if STOP_FILE.exists() and not self.killed:
             self.kill(f"STOP file {STOP_FILE}")
@@ -558,10 +686,13 @@ class Runner:
             self.cancel_everything(self.note)
             return
         self.note = ""
-        have = {o["key"]: oid for oid, o in self.resting.items()}
+        want = {key: s for key, s in ((key, self.sized(w)) for key, w in want.items()) if s}
         for oid, o in list(self.resting.items()):  # cancel what's no longer wanted (or changed, or about to expire)
+            self.tend()
+            if oid not in self.resting:
+                continue
             w = want.get(o["key"])
-            if w is None or abs(w["px"] - o["px"]) > 1e-9 or abs(w["count"] - o["count"]) > 1e-9 \
+            if w is None or abs(w["px"] - o["px"]) > 1e-9 or abs(w["count"] - o.get("asked", o["count"])) > 1e-9 \
                     or o["expires"] - now < REFRESH_LEFT_S or self.too_close(o, now):
                 self.cancel_one(oid, "no longer wanted" if w is None else "replace/expiry/start")
         have = {o["key"] for o in self.resting.values()}
@@ -569,6 +700,9 @@ class Runner:
         for key, w in want.items():
             if key in have or self.too_close(w, now):
                 continue
+            self.tend()
+            if self.pending or self.blocked():  # hedge first; nothing new while a fill is unhedged
+                return
             self.place(w, now)
 
     def too_close(self, o, now):
@@ -589,6 +723,10 @@ class Runner:
             self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0,
                            detail=f"hedge now {lv[0][0] if lv else 'empty'}: no edge")
             return
+        w = dict(w, asked=w["count"])
+        if w["count"] > w.get("base", w["count"]):  # bigger than the trader checked: the hedge's depth must allow it
+            depth = sum(q for px, q in lv if self.hedge_edge(w, px) >= 0) / self.ph("min_hedge_depth_multiple", 1.5)
+            w["count"] = float(max(w["base"], min(w["count"], live_results.whole(depth))))
         # Polymarket US must be able to pay for the hedge of every resting order at once
         need = sum(o["count"] * o["hedge_limit"] for o in self.resting.values()) + w["count"] * w["hedge_limit"]
         bp = self.call("polymarket_us", self.p.buying_power)
@@ -659,6 +797,7 @@ class Runner:
         self.rr = (self.rr + len(batch)) % max(1, len(ids))
         now = self.clock()
         for oid in batch:
+            self.tend()
             o = self.resting.get(oid)
             if not o:
                 continue
@@ -673,6 +812,19 @@ class Runner:
                 self.cancel_one(oid, f"hedge moved to {lv[0][0] if lv else 'empty'}")
 
     # ------------------------------------------------------------------ fills and hedges
+    def tend(self):
+        """If the feed says we were filled, hedge now. Called between any two requests of the slower jobs. Kalshi's REST list
+        can trail its feed by a moment, so look a few times; the 1.5 s reads remain as a backstop."""
+        if not self.bell.is_set():
+            return
+        self.bell.clear()
+        for wait in (0, 0.05, 0.1, 0.25, 0.5):
+            time.sleep(wait)
+            n = len(self.seen_fills)
+            self.guarded(self.poll_fills)
+            if len(self.seen_fills) > n:
+                return
+
     def poll_fills(self):
         t = self.clock()
         fills = self.call("kalshi", self.k.fills, self.fills_since - 10)
@@ -697,6 +849,9 @@ class Runner:
         now = self.clock()
         for x in list(self.pending):
             o, f = x["o"], x["fill"]
+            if x.get("retry") and now < x.get("next", 0):
+                continue
+            x["next"] = now + LATE_RETRY_S
             if x["left"] >= MIN_PMUS_QTY:
                 try:
                     got, avg, pfee, detail = self.call("polymarket_us", self.p.buy_ioc, o["hedge_slug"], o["hedge_raw"],
@@ -720,12 +875,12 @@ class Runner:
                     sign = 1 if o["hedge_raw"] == "yes" else -1
                     self.book[("polymarket_us", o["hedge_slug"])] = self.book.get(("polymarket_us", o["hedge_slug"]), 0.0) + sign * got
             done = x["left"] < MIN_PMUS_QTY
-            late = now - x["first"] > self.pf("max_unhedged_minutes", 2) * 60
+            late = self.clock() - x["first"] > (LATE_LOG_S if x.get("retry") else self.pf("max_unhedged_seconds", 15))
             if done or late:
-                self.finish(x, now, "hedged" if done else ("PARTIAL" if x["got"] else "UNHEDGED"))
+                self.finish(x, self.clock(), "hedged" if done else ("PARTIAL" if x["got"] else "UNHEDGED"))
                 if not done:
                     self.kill(f"fill on {o['ticker']} still {x['left']:g} contracts unhedged after "
-                              f"{self.pf('max_unhedged_minutes', 2)} min (hedge limit {o['hedge_limit']})")
+                              f"{self.pf('max_unhedged_seconds', 15)} s (hedge limit {o['hedge_limit']})")
                     # keep the remainder on the list: it is retried at the same limit until the game starts
                     if not self.too_close(o, now):
                         self.pending.append(dict(x, first=now, got=0.0, spend=0.0, pfee=0.0, retry=True))
@@ -743,7 +898,7 @@ class Runner:
         locked = (1 - f["px"] - avg) * x["got"] - x["pfee"] - f["fee"] * (x["got"] / f["qty"]) if x["got"] else -f["fee"]
         self.log("live_fills.csv", FILL_FIELDS, dict(
             mode=self.mode, hedge_key=o["key"], kalshi_order_id=f["order_id"], fill_id=f["fill_id"], fill_ts=f["ts"],
-            seen_ts=now_iso(x["seen"]), hedged_ts=now_iso(now), seconds_to_hedge=round(now - x["first"], 1),
+            seen_ts=now_iso(x["seen"]), hedged_ts=now_iso(now), seconds_to_hedge=round(now - x["first"], 2),
             ticker=o["ticker"], raw_side=f["raw_side"], fill_px=f["px"], fill_qty=f["qty"], kalshi_fee=f["fee"],
             hedge_market=o["hedge_slug"], hedge_side=o["hedge_raw"], hedge_limit=o["hedge_limit"],
             hedged_qty=round(x["got"], 2), hedge_avg_px=round(avg, 4) if avg else "", pmus_fee=round(x["pfee"], 4),
@@ -784,10 +939,12 @@ class Runner:
 
     def step(self):
         t = self.clock()
+        self.tend()
+        self.guarded(self.poll_fills)  # fills before anything slower
         if t - self.last["sync"] >= SYNC_S:
             self.last["sync"] = t
             self.guarded(self.sync)
-        self.guarded(self.poll_fills)
+            self.tend()
         for k, every, fn in (("reprice", REPRICE_S, self.reprice), ("reconcile", RECONCILE_S, self.reconcile)):
             if t - self.last[k] >= every:
                 self.last[k] = t
@@ -795,6 +952,18 @@ class Runner:
         if t - self.last["status"] >= STATUS_S:
             self.last["status"] = t
             self.write_status()
+
+
+def kalshi_settlement(ticker):
+    """What YES paid on a settled Kalshi market (0..1), or None if it hasn't settled."""
+    try:  # one short try (same reading as grade.venue_yes_settlement, which retries for seconds and would hold up hedges)
+        m = public_get(f"{KALSHI_PUBLIC}/markets/{ticker}", timeout=3).get("market") or {}
+    except Exception:  # noqa: BLE001
+        return None
+    if m.get("result") in ("yes", "no"):
+        return 1.0 if m["result"] == "yes" else 0.0
+    v = m.get("settlement_value_dollars")
+    return float(v) if m.get("status") in ("settled", "finalized") and v not in (None, "") else None
 
 
 def hedger_git(*args):
@@ -871,6 +1040,9 @@ def main():
     print(f"{now_iso()} live runner started in {mode.upper()} mode" + ("" if mode == "live" else f" (live gate: {gate})"))
     if k.sent:  # start clean: orders left by an earlier run of this process are unknown to us (use a dedicated account)
         print("cancel all resting Kalshi orders at start:", k.cancel_all())
+    if mode == "live":
+        r.feed = FillFeed(r.bell)
+        r.feed.start()
     head = lambda: hedger_git("rev-parse", "HEAD").stdout  # noqa: E731
     start_head, last_code = head(), time.time()
     while True:
@@ -887,7 +1059,7 @@ def main():
                 r.cancel_everything("code update")
                 print("code updated; exiting so systemd restarts on the new version")
                 return
-        time.sleep(max(0.0, LOOP_S - (time.time() - t)))
+        r.bell.wait(max(0.0, (HEDGE_RETRY_S if any(not x.get("retry") for x in r.pending) else LOOP_S) - (time.time() - t)))
 
 
 if __name__ == "__main__":

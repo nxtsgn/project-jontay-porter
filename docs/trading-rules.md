@@ -98,21 +98,24 @@ changes, which are for you to approve. Every change it makes is logged in `data/
 - If a fill can't be checked (rate limits), it's left out rather than guessed.
 - Instant hedges only count if they were profitable at real depth and still there one run later.
 
-## The live program (built 2026-12-10, running as a dry run)
-The resting-order strategy needs the bot to hedge within about **2 minutes** of a fill, which the 5-minute collector can't
-do. `scripts/live_runner.py` runs all the time on the Oracle server (service `jontay-live`):
+## The live program (built 2026-12-10, live since 2026-12-17)
+The resting-order strategy needs the bot to hedge within **seconds** of a fill, which the 5-minute collector can't do. `scripts/live_runner.py` runs all the time on the Oracle server (service `jontay-live`):
 - Every 20 seconds it reads the orders the trader picked. It places new ones on Kalshi (post-only, so they never pay the
   taker fee), cancels any the trader dropped, and lets every order expire on its own after 15 minutes in case the
   program dies.
-- Every 1.5 seconds it checks for Kalshi fills and buys the hedge on Polymarket US at once, never more than 3 cents above the
-  planned price. Whatever doesn't fill is retried. After 2 minutes the kill switch trips, but it keeps trying at the same
-  limit.
+- Kalshi tells it about a fill the moment it happens (a live feed, since Dec 17; a check every 1.5 seconds is the backup).
+  It drops what it's doing and buys the hedge on Polymarket US, never more than 3 cents above the planned price. Whatever
+  doesn't fill is retried twice a second, and no new orders go out meanwhile. After **15 seconds** (was 2 minutes) the kill
+  switch trips, but it keeps trying at the same limit.
+- **Real results set the limits (since Dec 17).** The daily loss stop, the total loss stop and the bet size use the live bot's
+  own wins and losses, not the paper test. A loss counts at once, a locked profit once its game is over, and an unhedged
+  contract counts as lost until its market settles. The paper test still decides which kinds of orders go first or are skipped.
 - It cancels an order once its hedge would lose money, 10 minutes before the game starts, or when Polymarket US no longer
   has the cash to hedge every resting order at once.
 - It only places an order if the hedge is still profitable at that moment.
-- **Dry run (today):** the same code, but the venues are simulated from public data. A Kalshi trade through our price counts
+- **Dry run:** the same code, but the venues are simulated from public data. A Kalshi trade through our price counts
   as a fill, and the hedge walks Polymarket US's real order book. Every request it would have sent is logged
-  (`live_orders.csv`, `live_fills.csv`, `live_status.json` on the hedger-data branch). Nothing is sent and it holds no
+  (`live_orders.csv`, `live_fills.csv`, `live_status.json`, on the server only since this repo is public). Nothing is sent and it holds no
   Kalshi key.
 - Only the resting-order strategy runs here. Instant (taker-taker) hedges are about 3 minutes old by the time the server
   sees them, so it skips them.
