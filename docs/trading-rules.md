@@ -1,8 +1,8 @@
-# Trading rules (DRAFT, not approved)
+# Trading rules (live with real money since 2026-12-17)
 
-This is the plain-English version of [`config/trading_rules.json`](../config/trading_rules.json). The bot will not place a real
-order until you change `"approved"` to `true`, add your name and date, and set `"mode"` to `"live"`. Every number below is a
-proposal. Change any of them.
+This is the plain-English version of [`config/trading_rules.json`](../config/trading_rules.json), which is the rule book: if the
+two ever disagree, the config wins. You approved the rules and switched the bot to live on Dec 17, 2026. Where the running bot
+doesn't do everything the rules say, it's listed under [Known gaps](#known-gaps-checked-dec-17).
 
 ## Money
 - **$50 on Kalshi, $50 on Polymarket US.** Only **$1 is held back, on Kalshi**, for fees (a Kalshi fee on a resting-order
@@ -12,21 +12,21 @@ proposal. Change any of them.
 - **Bets grow with the balance.** Every dollar amount in these rules (bankroll, reserve, per-leg caps, unhedged cap, loss
   limits) and the 50-contract cap is multiplied by *equity ÷ $100*, rounded down to the nearest 10%. So at $110 every limit
   is 1.1× what's written here, at $150 it's 1.5×, and at $90 it shrinks to 0.9×. Two safeguards:
-  - Equity only counts **settled** results of trades the bot itself chose, minus any unhedged position still open (counted as
-    lost). Unsettled or lucky paper gains never make the bets bigger.
+  - Equity only counts the live bot's **real, settled** results (paper results until Dec 17), minus any unhedged position still
+    open (counted as lost). Unsettled gains and paper gains never make the bets bigger.
   - Growth is capped at **3×** (`max_scale`) and shrinking stops at **0.5×**. Raise the cap once the results justify it.
   - Profit percentages, the number of open positions and the time limits don't change.
 
 ## Reverse direction (practice test only, not covered by these rules yet)
 - Since Dec 9 the bot also tests the mirror image: an order **waits on Polymarket US** (no fee for resting orders there) and
   the hedge is **bought on Kalshi** (7% taker fee) when it fills. It runs at full size on the Oracle server, separate from the
-  practice trader, and isn't in `allowed.strategies`, so it could never trade even after approval. If it proves itself, it
+  practice trader, and isn't in `allowed.strategies`, so it can't trade real money. If it proves itself, it
   gets its own limits here first.
 - Polymarket US fills can be as small as 0.01 contract. Fills under 1 contract are collected and hedged together once a whole
   contract is waiting (or when the order ends), because Kalshi's fee rounds up to at least 1¢ per order.
 
 ## Each trade
-- **Max $10 per leg** (one side of a hedge on one venue), and at most 50 contracts (25 until Dec 8).
+- **Max $10 per leg** (one side of a hedge on one venue, per order), and at most 50 contracts (25 until Dec 8).
 - **At least 3 contracts**, or the fees and effort aren't worth it.
 - **Minimum profit after fees:**
   - Taker-taker hedges (both sides bought immediately): **1¢ per contract**.
@@ -36,8 +36,8 @@ proposal. Change any of them.
   market, and exchanges usually cancel trades at obviously wrong prices. The bot skips these, never counts them as profit,
   and the daily health check fails if one ever gets through. (Nov 12: Polymarket US briefly showed Virginia at 3¢ while
   Kalshi had them near 69¢. The practice trader took it and was credited +$16.05, which has been removed.)
-- **The hedge can't cost more than 3¢ worse than planned.** If it would, the bot holds the unhedged leg, alerts you, and stops
-  adding new trades.
+- **The hedge can't cost more than 3¢ worse than planned.** If it would, the bot holds the unhedged leg, adds no new trades and
+  keeps trying at that limit. After 15 seconds the kill switch trips. Nothing messages you; it shows on the live dashboard.
 - **Pull the order if the hedge moves.** While a Kalshi order waits, the bot watches the Polymarket US price it would hedge
   at. As soon as that price makes the trade lose money after fees, the Kalshi order is cancelled, so it can't fill into a
   one-sided bet. The next run places a fresh order at the new prices if there's still a profit.
@@ -48,25 +48,38 @@ proposal. Change any of them.
 ## Across all trades
 - At most **12 hedges open** at once (6 until Dec 8), and at most **2 on the same game**.
 - **Unhedged exposure** (a leg that filled but isn't hedged yet) is capped at **$5 total**, and no leg stays unhedged longer
-  than **2 minutes**.
+  than **15 seconds** (2 minutes until Dec 17). Over $5, the bot cancels its waiting orders and places nothing new until the leg
+  is hedged. After 15 seconds the kill switch trips.
 - **Player props are riskier.** If a player is active but never plays, the two venues may settle differently. So: at most
   **4 prop hedges open** (2 until Dec 8), **$5 per leg**.
 
 ## Stop rules
-- **Lose $5 in a day:** no new trades until the next day.
+- **Lose $5 in a day:** no new trades until the next day (Arizona time).
 - **Down $15 from the highest balance so far (15% of $100, scaled with the balance):** cancel every open order, stop
-  completely, and wait for you to restart it. Both loss limits count resting-order results as well as instant hedges.
-- **Kill switch:** a GitHub repo variable `TRADING_ENABLED`. Set it to `false` and the bot cancels all open orders within
-  about 3 minutes (the next collector run) and places nothing new. Existing hedged positions are left alone; they settle on
-  their own. For an instant stop, create the file `~/.config/jontay/STOP` on the server.
+  completely, and wait for a person to reset it (see [below](#changing-or-restarting-the-live-bot)). Both loss limits use the live bot's real results, not the paper test.
+- **Kill switch:** a GitHub repo variable `TRADING_ENABLED`. Set it to `false` and the bot cancels all open orders after
+  the next collector run (about every 2 minutes) and places nothing new until you set it back to `true`. Existing hedged positions are left alone; they settle on
+  their own. For an instant stop, create the file `~/.config/jontay/STOP` on the server. The bot
+  sees it within about 20 seconds and stays stopped until a person resets it.
 - **It also kills itself if:**
   - either venue returns 3 errors in a row,
   - a venue's positions differ from the bot's records twice in a row, a minute apart (a missed fill, or a trade the bot
-    didn't make). This replaces a $1 balance check, which would trip every time a game settles and pays out,
-  - unhedged positions are worth more than the $5 limit,
-  - a leg can't be hedged in time, or
-  - a game we hold is postponed or cancelled. Postponements are where Kalshi and Polymarket US settle differently, see
-    [the rules review §9b](../research/legal-and-rules-review.md).
+    didn't make, in a market it has sent an order for). This replaces a $1 balance check, which would trip every time a game settles and pays out,
+  - a leg can't be hedged within 15 seconds, or
+  - a hedge fills at a worse price than its limit, which should be impossible.
+
+## Known gaps (checked Dec 17)
+The rules say these things, but the running bot doesn't do them yet:
+- **Postponed or cancelled games don't stop it.** The config lists this as a kill reason, but no code checks for it.
+  Postponements are where Kalshi and Polymarket US settle differently, see
+  [the rules review §9b](../research/legal-and-rules-review.md). Watch for these yourself for now.
+- **The caps on open hedges (12 in total, 2 per game, 4 props) don't apply to the live bot's orders.** Waiting orders and their
+  fills aren't counted at all, so many can sit on one game at once. The bot can also refill the same market: each order stays
+  within $10, but once one fills it may place another. The cash on each venue is the only real ceiling.
+- **The $1 Kalshi reserve isn't kept back from real cash.** It only counts in the planning. The live bot can spend an exchange's
+  whole balance, though it does leave room for the fee.
+- **Going over $5 unhedged pauses the bot instead of killing it.** The config lists it as a kill reason. The 15-second limit
+  still kills it. One normal $10 order can go over $5 by itself until its hedge fills.
 
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.
@@ -99,7 +112,7 @@ changes, which are for you to approve. Every change it makes is logged in `data/
 - Instant hedges only count if they were profitable at real depth and still there one run later.
 
 ## The live program (built 2026-12-10, live since 2026-12-17)
-The resting-order strategy needs the bot to hedge within **seconds** of a fill, which the 5-minute collector can't do. `scripts/live_runner.py` runs all the time on the Oracle server (service `jontay-live`):
+The resting-order strategy needs the bot to hedge within **seconds** of a fill, which the collector (a run about every 2 minutes) can't do. `scripts/live_runner.py` runs all the time on the Oracle server (service `jontay-live`):
 - Every 20 seconds it reads the orders the trader picked. It places new ones on Kalshi (post-only, so they never pay the
   taker fee), cancels any the trader dropped, and lets every order expire on its own after 15 minutes in case the
   program dies.
@@ -120,21 +133,22 @@ The resting-order strategy needs the bot to hedge within **seconds** of a fill, 
 - Only the resting-order strategy runs here. Instant (taker-taker) hedges are about 3 minutes old by the time the server
   sees them, so it skips them.
 
-## Before the first real trade (checklist)
-1. **You:** approve these rules (`approved: true`) and set `mode` to `"live"`.
-2. **You:** fund each account. $20 per venue is enough to start; see the Dec 10 backtest in the project notes.
-   Kalshi splits cash by exchange: basketball is on Exchange 3, football, hockey and soccer on Exchange 0. API orders only
-   use cash already on their own exchange (kalshi.com/account/exchange-indexes), so split it there. The runner skips an
-   order its exchange can't pay for.
-3. **You:** create a Kalshi API key and save it on the server with `scripts/store_kalshi_key.sh`. The Polymarket US key is
-   already there.
-4. **You:** set `TRADING_ENABLED=true` on the server (`~/.config/jontay/live.env`) and in the GitHub repo variable.
-5. ~~Confirm Polymarket US's NO-price convention~~ Done Dec 10 with an order preview, which places nothing: "buy NO at
-   0.40" came back as "sell YES at 0.60". If a real hedge ever fills worse than its limit anyway, the runner kills itself.
-6. **Optional, recommended:** a fake-money test on Kalshi's demo exchange (a free demo.kalshi.co account and a demo key,
-   `store_kalshi_key.sh --demo`, then `live_runner.py --kalshi-demo-smoke`).
-7. **Me:** restart `jontay-live`. Its first log line says LIVE or DRY_RUN and names any gate that is still closed. A live
-   runner never restarts itself on new code. A person restarts it.
-
-## To approve
-Edit the numbers you want to change, then tell me "approved" (or set the fields yourself). I'll record the date.
+## Changing or restarting the live bot
+- **Changing a number:** edit the config and push it to `main`. The trader that picks the orders uses it on its next run. The live
+  bot only reads the config when it starts, and the server can take about 30 minutes to fetch a push, so wait for that before
+  restarting. Editing the config is not a way to stop the bot; use the kill switch or the STOP file.
+- **It can restart without you.** A push alone never restarts a live bot. But the server restarts it by itself after a crash or a
+  reboot, and it then runs whatever code and config was last fetched from `main`. So treat anything pushed to `main` as able to go
+  live at any time.
+- **Every start cancels all resting orders** on the Kalshi account, including ones you placed yourself. The first log line says
+  LIVE or DRY_RUN and names any gate that is still closed.
+- **After a kill,** a restart alone doesn't clear it. First check both venues for a position without its hedge, because a reset
+  also wipes the bot's list of unhedged fills, its position records and its balance high point. (If you still
+  hold hedged positions, a new order in one of those markets can trip the position check and stop the bot again.) Delete the STOP file if there is
+  one. Then, on the server, stop `jontay-live`, run `python3 scripts/live_runner.py --reset` in the project folder, and start
+  it again.
+- **Cash:** Kalshi splits cash by exchange. Basketball uses Exchange 3; football, hockey and soccer use Exchange 0. API orders
+  only use cash already on their own exchange (kalshi.com/account/exchange-indexes), and the bot skips an order its exchange
+  can't pay for.
+- **Polymarket US's NO-price convention** was confirmed on Dec 10 with an order preview, which places nothing: "buy NO at 0.40"
+  came back as "sell YES at 0.60". If a real hedge ever fills worse than its limit anyway, the bot kills itself.
