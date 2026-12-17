@@ -987,6 +987,45 @@ class Reserve(Base):
         self.assertIn("$2.00 reserve", self.r.kalshi_short(w))
 
 
+class KeptConnection(unittest.TestCase):
+    def test_each_read_uses_its_own_timeout(self):
+        """Against a local server that answers once and then hangs."""
+        import http.server
+        import threading
+        import time
+        import urllib.error
+        done = threading.Event()
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version, log_message = "HTTP/1.1", lambda *a: None
+
+            def do_GET(self):
+                if self.path == "/hang":
+                    done.wait(5)
+                    self.close_connection = True
+                    return
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        real, host = lr.http.client.HTTPSConnection, f"https://127.0.0.1:{srv.server_port}"
+        lr.http.client.HTTPSConnection = lr.http.client.HTTPConnection
+        try:
+            self.assertEqual(lr.kept_get(host + "/ok", {}, 10), b"{}")
+            t = time.time()
+            with self.assertRaises(urllib.error.URLError):
+                lr.kept_get(host + "/hang", {}, 0.3)
+            self.assertLess(time.time() - t, 2)
+        finally:
+            lr.http.client.HTTPSConnection = real
+            done.set()
+            srv.shutdown()
+            srv.server_close()
+
+
 class Positions(unittest.TestCase):
     """An error answer used to read as 'no positions'."""
 

@@ -136,6 +136,9 @@ def kept_get(url, headers, timeout=10):
         if fresh or u.netloc not in pool:
             pool[u.netloc] = http.client.HTTPSConnection(u.netloc, timeout=timeout)
         c = pool[u.netloc]
+        c.timeout = timeout  # a kept connection would go on using the timeout it was opened with
+        if c.sock:
+            c.sock.settimeout(timeout)
         try:
             c.request("GET", u.path + (f"?{u.query}" if u.query else ""), headers=headers)
             r = c.getresponse()
