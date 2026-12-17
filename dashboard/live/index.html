@@ -1,0 +1,155 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<link rel="stylesheet" href="style.css">
+
+<div class="jp">
+  <header class="head" id="overview">
+    <div class="toprow">
+      <span data-draw="pill" data-source="live_summary" data-field="state" data-row="0">—</span>
+      <button type="button" class="fsbtn" id="fullscreen" aria-label="Show the dashboard full screen">
+        <span class="fs-on">⤢ Full screen</span><span class="fs-off" hidden>⤡ Exit full screen</span></button>
+    </div>
+    <p class="cap" id="fs-blocked" hidden>Full screen isn't available in this view. Open the dashboard in its own browser tab and try again.</p>
+    <p>Trading with real money since <span class="num" data-draw="went" data-source="live_summary" data-field="went_live" data-row="0">—</span> (Arizona time), the bot has sent <b class="num" data-draw="h-orders" data-source="live_summary" data-field="orders_sent" data-row="0">—</b> orders to Kalshi and had <b class="num" data-draw="h-fills" data-source="live_summary" data-field="fills" data-row="0">—</b> fills.
+      Its result so far is <b class="num" data-draw="h-result" data-source="live_summary" data-field="result" data-row="0">—</b>, counting anything left unhedged as lost.</p>
+    <p class="badc" data-draw="killed" data-source="live_summary"></p>
+    <p class="cap">The bot last reported at <span class="num" data-draw="bot-at" data-source="live_summary" data-field="bot_at" data-row="0">—</span>. This page is a copy that updates about once an hour, so check Kalshi and Polymarket US for anything urgent.</p>
+  </header>
+
+  <section class="section" id="now">
+    <h2>Real money now</h2>
+    <div class="tiles">
+      <div class="card" id="tile-result"><span class="cap">Result since going live</span>
+        <span class="big" data-draw="result" data-source="live_summary" data-field="result" data-row="0">—</span>
+        <span class="cap">Locked profit minus unhedged cost</span></div>
+      <div class="card" id="tile-locked"><span class="cap">Locked in by hedges</span>
+        <span class="big" data-draw="locked" data-source="live_summary" data-field="locked" data-row="0">—</span>
+        <span class="cap">After fees, on <span class="num" data-draw="t-hedged" data-source="live_summary" data-field="fills_hedged" data-row="0">—</span> fully hedged fills</span></div>
+      <div class="card" id="tile-risk"><span class="cap">Open risk (unhedged)</span>
+        <span class="big" data-draw="risk" data-source="live_summary" data-field="open_risk" data-row="0">—</span>
+        <span class="cap"><span class="num" data-draw="t-unh" data-source="live_summary" data-field="unhedged_contracts" data-row="0">—</span> contracts, counted as lost</span></div>
+      <div class="card" id="tile-resting"><span class="cap">Resting on Kalshi</span>
+        <span class="big" data-draw="resting" data-source="live_summary" data-field="resting" data-row="0">—</span>
+        <span class="cap">orders, tying up <span class="num" data-draw="t-rcost" data-source="live_summary" data-field="resting_cost" data-row="0">—</span></span></div>
+      <div class="card" id="tile-speed"><span class="cap">Typical time to hedge</span>
+        <span class="big" data-draw="speed" data-source="live_summary" data-field="median_seconds_to_hedge" data-row="0">—</span>
+        <span class="cap">Median, from Kalshi fill to Polymarket US hedge</span></div>
+    </div>
+  </section>
+
+  <section class="section" id="orders">
+    <h2>Orders sent to Kalshi</h2>
+    <p class="muted">Each order rests on Kalshi for at most 15 minutes. If it fills, the bot buys the other side on Polymarket US. Newest first, up to 60.</p>
+    <div class="scroll">
+      <table data-source="live_orders" data-row-key="order_id">
+        <thead><tr>
+          <th data-field="sent_at">Sent (AZ)</th><th data-field="who">Game</th><th data-field="market">Market</th><th data-field="side">Side</th>
+          <th class="r" data-field="price">Price</th><th class="r" data-field="contracts">Contracts</th><th class="r" data-field="cost">Cost</th>
+          <th class="r" data-field="filled">Filled</th><th data-field="state">State</th><th data-field="why">Why</th>
+        </tr></thead>
+        <tbody data-draw="orders"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" id="fills">
+    <h2>Fills and hedges</h2>
+    <div class="scroll">
+      <table data-source="live_fills" data-row-key="fill_id">
+        <thead><tr>
+          <th data-field="fill_time">Filled (AZ)</th><th data-field="who">Game</th><th data-field="market">Market</th><th data-field="status">Hedge</th>
+          <th data-field="side">Side</th><th class="r" data-field="fill_price">Kalshi price</th><th class="r" data-field="filled">Filled</th>
+          <th class="r" data-field="hedge_price">Hedge price</th><th class="r" data-field="unhedged">Unhedged</th><th class="r" data-field="seconds_to_hedge">Seconds</th>
+          <th class="r" data-field="fees">Fees</th><th class="r" data-field="counted_as">Counted as</th>
+        </tr></thead>
+        <tbody data-draw="fills"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" id="pnl">
+    <h2>Result over time</h2>
+    <div class="chart" data-draw="curve" data-source="live_equity"></div>
+  </section>
+
+  <section class="section" id="limits">
+    <h2>Safety limits</h2>
+    <p class="note">The daily loss stop, the drawdown stop and the bet size are still worked out from the paper results, not from real money won or lost. The checks on unhedged contracts do use real fills.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Limit</th><th class="r">Set at</th><th>Based on</th></tr></thead>
+        <tbody>
+          <tr><td>Most spent per side of a trade</td><td class="r"><span class="num" data-draw="l-side" data-source="live_summary" data-field="max_per_side" data-row="0">—</span></td><td>Paper results set the size, now <span class="num" data-draw="l-scale" data-source="live_summary" data-field="bet_scale" data-row="0">—</span></td></tr>
+          <tr><td>Most left unhedged before everything stops</td><td class="r"><span class="num" data-draw="l-unh" data-source="live_summary" data-field="max_unhedged" data-row="0">—</span></td><td>Real fills</td></tr>
+          <tr><td>Loss in a day that pauses new orders</td><td class="r"><span class="num" data-draw="l-day" data-source="live_summary" data-field="daily_loss_stop" data-row="0">—</span></td><td>Paper results</td></tr>
+          <tr><td>Drop from the high that stops the bot</td><td class="r"><span class="num" data-draw="l-dd" data-source="live_summary" data-field="drawdown_kill" data-row="0">—</span></td><td>Paper results</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" id="accounts">
+    <h2>Cash when the bot went live</h2>
+    <p class="muted">A snapshot from Dec 17, 2026, not a live balance. Kalshi splits cash by exchange, and the bot can only use what sits on the exchange a game trades on.</p>
+    <div class="scroll">
+      <table data-source="accounts" data-row-key="pocket">
+        <thead><tr><th data-field="venue">Platform</th><th data-field="pocket">Where</th><th class="r" data-field="amount">Cash</th><th data-field="note">Note</th></tr></thead>
+        <tbody data-draw="accounts"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="two">
+    <section class="section" id="skips">
+      <h2>Picked but not sent</h2>
+      <p class="muted">Orders the trader chose that failed the last check before sending. One order can be counted more than once.</p>
+      <div class="bars" data-draw="skips" data-source="live_skips"></div>
+    </section>
+    <section class="section" id="rejections">
+      <h2>Why the trader said no</h2>
+      <p class="muted">Since going live: <span class="num" data-draw="tr-looked" data-source="live_summary" data-field="trader_looked_at" data-row="0">—</span> possible orders looked at over <span class="num" data-draw="tr-runs" data-source="live_summary" data-field="trader_runs" data-row="0">—</span> runs, <span class="num" data-draw="tr-picked" data-source="live_summary" data-field="trader_picked" data-row="0">—</span> picked. Last run <span class="num" data-draw="tr-last" data-source="live_summary" data-field="trader_last_run" data-row="0">—</span>.</p>
+      <div class="bars" data-draw="rejections" data-source="live_rejections"></div>
+    </section>
+  </div>
+
+  <section class="section split" id="reasoning">
+    <h2>Paper results behind the bot's decisions</h2>
+    <p class="muted">Paper testing keeps running, and the bot still uses all of it: which kinds of orders fill, which ones pay, and how big to bet. Nothing in this section is real money.</p>
+    <p>Paper results within your limits stand at <b class="num" data-draw="p-total" data-source="paper_summary" data-field="conservative_total" data-where="view=within_rules">—</b> on a $100 bankroll after <span class="num" data-draw="p-days" data-source="paper_summary" data-field="days" data-where="view=within_rules">—</span> days and <span class="num" data-draw="p-fills" data-source="paper_summary" data-field="fills" data-where="view=within_rules">—</span> fills,
+      from <span class="num" data-draw="p-plans" data-source="paper_summary" data-field="plans_checked" data-where="view=within_rules">—</span> test orders. Hedges locked in <span class="num" data-draw="p-locked" data-source="paper_summary" data-field="locked_30d" data-where="view=within_rules">—</span> of the last 30 days' <span class="num" data-draw="p-30" data-source="paper_summary" data-field="ret_30d" data-where="view=within_rules">—</span>. The rest was luck on unhedged leftovers.</p>
+    <h2 id="learning">What it has learned</h2>
+    <p class="muted">Value per contract offered, including orders that never filled. The bot skips a group only after 30 or more results that are confidently losing.</p>
+    <div class="scroll">
+      <table data-source="learning" data-row-key="group">
+        <thead><tr><th data-field="group">Group</th><th class="r" data-field="n">Results</th><th class="r" data-field="hit_rate">Filled / tradable</th>
+          <th class="r" data-field="learned_cents">Learned value</th><th class="r" data-field="low_cents">Low end</th><th class="r" data-field="high_cents">High end</th><th data-field="action">Action</th></tr></thead>
+        <tbody data-draw="learning"></tbody>
+      </table>
+    </div>
+    <h2 id="postmortem">Daily paper post-mortem</h2>
+    <p>Latest lesson (<b class="num" data-draw="pm-day" data-source="postmortem" data-field="day" data-row="0">—</b>): <span class="" data-draw="pm-lesson" data-source="postmortem" data-field="lesson" data-row="0">—</span></p>
+    <div class="scroll">
+      <table data-source="postmortem" data-row-key="day">
+        <thead><tr><th data-field="day">Day</th><th class="r" data-field="taken_usd">Picks earned</th><th class="r" data-field="skipped_usd">Skipped would have</th>
+          <th class="r" data-field="hindsight_usd">Hindsight best</th><th class="r" data-field="hedger_fills">Fast-hedge fills</th><th class="r" data-field="hedger_median_s">Seconds to hedge</th></tr></thead>
+        <tbody data-draw="postmortem"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details id="definitions">
+    <summary>How these numbers are counted</summary>
+    <ul>
+      <li><b>Real money only</b>: the top of the page counts orders the live bot sent after it went live. Trades you place by hand aren't included.</li>
+      <li><b>Locked in</b>: a hedged contract pays $1 whichever side wins, so its profit is $1 minus both prices and both fees.</li>
+      <li><b>Unhedged contracts</b> count as a total loss of what they cost. The bot's logs don't record how they settle, so they stay counted as lost here even if they win.</li>
+      <li><b>State</b> is worked out as of the bot's last report. Your Kalshi and Polymarket US statements are the final word.</li>
+    </ul>
+  </details>
+
+  <div class="jp-ticker" id="ticker" role="region" aria-label="Ticker: live result, resting orders, latest fills and bot status">
+    <span class="lab"><i></i>Bot</span>
+    <div class="win" data-draw="ticker" data-source="live_summary live_orders live_fills"></div>
+  </div>
+</div>
+<script src="app.js"></script>
