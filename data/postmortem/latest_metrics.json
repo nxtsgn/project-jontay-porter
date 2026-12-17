@@ -1,28 +1,28 @@
 {
- "day": "2026-12-15",
+ "day": "2026-12-16",
  "utc_window": [
-  "2026-12-15T07:00:00Z",
-  "2026-12-16T07:00:00Z"
+  "2026-12-16T07:00:00Z",
+  "2026-12-17T07:00:00Z"
  ],
- "as_of": "2026-12-16T16:31:58Z",
+ "as_of": "2026-12-17T16:32:11Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 2088,
-   "fills": 0,
-   "unhedged_fills": 0,
+   "plans": 1350,
+   "fills": 1,
+   "unhedged_fills": 1,
    "open_leftovers": 0,
-   "value_usd": 0.0
+   "value_usd": 0.37
   },
   "skipped_at_trader_size": {
-   "plans": 8842,
-   "fills": 2,
-   "unhedged_fills": 0,
+   "plans": 2470,
+   "fills": 4,
+   "unhedged_fills": 1,
    "open_leftovers": 0,
-   "value_usd": 0.4
+   "value_usd": 9.46
   },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 0.9,
-  "skipping_saved_usd": -0.4,
+  "full_size_all_plans_usd": 14.46,
+  "skipping_saved_usd": -9.46,
   "by_kind": {
    "moneyline": {
     "taken_usd": 0.0,
@@ -30,189 +30,228 @@
     "fills": 0
    },
    "prop": {
-    "taken_usd": 0.0,
-    "skipped_usd": 0.0,
-    "fills": 0
+    "taken_usd": 0.37,
+    "skipped_usd": 0.33,
+    "fills": 3
    },
    "spread": {
     "taken_usd": 0.0,
-    "skipped_usd": 0.4,
-    "fills": 2
+    "skipped_usd": 8.94,
+    "fills": 1
    },
    "total": {
     "taken_usd": 0.0,
-    "skipped_usd": 0.0,
-    "fills": 0
+    "skipped_usd": 0.18,
+    "fills": 1
    }
   }
  },
  "ranking": {
   "used (the trader's actual picks)": {
-   "value_usd": 0.0,
-   "picks": 2088,
-   "fills": 0
+   "value_usd": 0.37,
+   "picks": 1350,
+   "fills": 1
   },
   "biggest edge first": {
-   "value_usd": 0.0,
-   "picks": 1747,
-   "fills": 0
+   "value_usd": 9.52,
+   "picks": 1583,
+   "fills": 3
   },
   "edge per dollar tied up": {
-   "value_usd": 0.0,
-   "picks": 2486,
-   "fills": 0
+   "value_usd": 9.52,
+   "picks": 1665,
+   "fills": 3
   },
   "edge + learner score (the trader's formula)": {
-   "value_usd": 0.0,
-   "picks": 1750,
-   "fills": 0
+   "value_usd": 9.52,
+   "picks": 1584,
+   "fills": 3
   },
   "perfect hindsight (ceiling)": {
-   "value_usd": 0.0,
-   "picks": 1747,
-   "fills": 0
+   "value_usd": 9.52,
+   "picks": 1583,
+   "fills": 3
   }
  },
  "hedger": {
   "health_now": {
-   "last_sync_ok": "2026-12-16T16:25:46Z",
+   "last_sync_ok": "2026-12-17T16:28:08Z",
    "hours_since_sync": 0.1,
    "blind": false
   },
-  "fills_seen": 1,
-  "picked_by_trader": 0,
-  "median_seconds_fill_to_hedge": 5.0,
+  "fills_seen": 7,
+  "picked_by_trader": 1,
+  "median_seconds_fill_to_hedge": 2.0,
   "late_fills_excluded_from_speed": 0,
   "fully_hedged_share": 1.0,
-  "locked_usd": 0.63,
+  "locked_usd": 4.35,
   "same_fill_vs_5min_sim": {
-   "pairs": 1,
+   "pairs": 4,
    "fast_hedged_share": 1.0,
-   "sim_hedged_share": 1.0
+   "sim_hedged_share": 0.97
   }
  },
  "reverse": {
-  "plans": 63936,
-  "fills": 2,
-  "contracts_filled": 16.87,
-  "locked_usd": 0.54,
+  "plans": 71185,
+  "fills": 15,
+  "contracts_filled": 36.43,
+  "locked_usd": 1.86,
   "unhedged_contracts": 0.0,
   "unhedged_worst_case_usd": -0.0,
-  "conservative_usd": 0.54,
-  "hedged": 2,
+  "conservative_usd": 1.86,
+  "hedged": 15,
   "PARTIAL": 0,
   "UNHEDGED": 0,
-  "median_seconds_fill_to_hedge": 1,
+  "median_seconds_fill_to_hedge": 54,
   "by_sport": {
-   "wcbb": 2
+   "wcbb": 3,
+   "nhl": 9,
+   "nba": 3
   },
   "accounting": "Polymarket US maker rebate not counted; Kalshi taker fee rounded up per order; unhedged contracts counted as lost",
   "since_start": {
-   "plans": 384751,
-   "fills": 40,
-   "contracts_filled": 384.25,
-   "locked_usd": 15.53,
+   "plans": 451495,
+   "fills": 56,
+   "contracts_filled": 427.14,
+   "locked_usd": 17.64,
    "unhedged_contracts": 0.0,
    "unhedged_worst_case_usd": -0.0,
-   "conservative_usd": 15.53
+   "conservative_usd": 17.64
   }
  },
  "reconcile": {
-  "both_saw": 1,
+  "both_saw": 4,
   "sim_only": 1,
   "sim_only_within_90s_of_plan": 0,
   "hedger_only": 0,
   "hedger_only_late": 0,
-  "status_changed_by_hedger": 0,
-  "reconciled_usd_change": 0,
-  "examples": []
+  "status_changed_by_hedger": 2,
+  "reconciled_usd_change": 2.32,
+  "examples": [
+   {
+    "player": "Jordan Walsh",
+    "sim": "UNHEDGED",
+    "hedger": "hedged",
+    "usd": [
+     -0.0,
+     1.17
+    ]
+   },
+   {
+    "player": "KXNBATOTAL-26DEC17ATLDEN-221",
+    "sim": "UNHEDGED",
+    "hedger": "hedged",
+    "usd": [
+     -0.27,
+     0.88
+    ]
+   }
+  ]
  },
  "gaps": {
-  "gaps": 759,
+  "gaps": 1199,
   "too_good_to_be_real": 2,
-  "median_seconds": 379,
-  "lasted_30s_plus": 646,
-  "catchable": 0,
-  "catchable_value_usd": 0
+  "median_seconds": 374,
+  "lasted_30s_plus": 1101,
+  "catchable": 25,
+  "catchable_value_usd": 30.39
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-12-15T07:00:00Z",
-  "groups": 189,
-  "predicted_c_per_contract": -0.001,
-  "actual_c_per_contract": 0.0,
-  "rank_correlation": -0.012,
+  "model_trained_on_outcomes_before": "2026-12-16T07:00:00Z",
+  "groups": 202,
+  "predicted_c_per_contract": -0.006,
+  "actual_c_per_contract": 0.014,
+  "rank_correlation": 0.024,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.008,
-    "actual_c": 0.001,
-    "plans": 2186,
+    "predicted_c": -0.037,
+    "actual_c": 0.059,
+    "plans": 764,
     "fills": 1
    },
    {
-    "predicted_c": -0.0,
-    "actual_c": 0.001,
-    "plans": 2186,
-    "fills": 1
-   },
-   {
-    "predicted_c": 0.0,
+    "predicted_c": -0.003,
     "actual_c": 0.0,
-    "plans": 2186,
+    "plans": 764,
     "fills": 0
    },
    {
-    "predicted_c": 0.0,
+    "predicted_c": -0.001,
     "actual_c": 0.0,
-    "plans": 2186,
+    "plans": 764,
     "fills": 0
    },
    {
     "predicted_c": 0.001,
-    "actual_c": 0.0,
-    "plans": 2186,
-    "fills": 0
+    "actual_c": 0.002,
+    "plans": 764,
+    "fills": 1
+   },
+   {
+    "predicted_c": 0.012,
+    "actual_c": 0.012,
+    "plans": 764,
+    "fills": 3
    }
   ],
   "plans_in_skip_groups": 0,
   "skip_groups_actual_usd": 0
  },
- "orders_pulled_hedge_moved": 0,
+ "orders_pulled_hedge_moved": 3,
  "notable_fills": [
   {
-   "player_or_game": "Washington vs Boston",
-   "market": "margin",
+   "player_or_game": "Jordan Walsh",
+   "market": "pra",
    "sport": "nba",
    "taken": false,
    "status": "hedged",
-   "contracts": 12,
-   "value_usd": 0.13
+   "contracts": 7,
+   "value_usd": 0.12
   },
   {
-   "player_or_game": "Stonehill vs LSU",
-   "market": "margin",
-   "sport": "wcbb",
-   "taken": false,
-   "status": "hedged",
-   "contracts": 16,
-   "value_usd": 0.27
-  },
-  {
-   "player_or_game": "Washington vs Boston",
-   "market": "margin",
+   "player_or_game": "Atlanta vs Denver",
+   "market": "totals",
    "sport": "nba",
    "taken": false,
    "status": "hedged",
-   "contracts": 12,
-   "value_usd": 0.13
+   "contracts": 15,
+   "value_usd": 0.18
   },
   {
-   "player_or_game": "Stonehill vs LSU",
+   "player_or_game": "Elias Pettersson (#25)",
+   "market": "goals",
+   "sport": "nhl",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 6,
+   "value_usd": 0.21
+  },
+  {
+   "player_or_game": "Elias Pettersson (#25)",
+   "market": "goals",
+   "sport": "nhl",
+   "taken": false,
+   "status": "hedged",
+   "contracts": 6,
+   "value_usd": 0.21
+  },
+  {
+   "player_or_game": "Payton Pritchard",
+   "market": "pra",
+   "sport": "nba",
+   "taken": true,
+   "status": "PARTIAL",
+   "contracts": 9.0,
+   "value_usd": 0.37
+  },
+  {
+   "player_or_game": "Little Rock vs Texas",
    "market": "margin",
    "sport": "wcbb",
    "taken": false,
-   "status": "hedged",
-   "contracts": 16,
-   "value_usd": 0.27
+   "status": "PARTIAL",
+   "contracts": 20,
+   "value_usd": 8.94
   }
  ],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
