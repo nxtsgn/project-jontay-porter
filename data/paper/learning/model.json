@@ -1,9 +1,9 @@
 {
- "updated": "2026-12-18T14:04:15Z",
+ "updated": "2026-12-18T14:06:28Z",
  "min_samples": 30,
  "groups": {
   "maker": {
-   "n": 362395,
+   "n": 362401,
    "hit_rate": 0.0006,
    "raw_value_per_contract": 1e-05,
    "value_per_contract": 1e-05,
@@ -12,16 +12,16 @@
    "action": "normal"
   },
   "taker": {
-   "n": 655695,
+   "n": 655724,
    "hit_rate": 0.008,
    "raw_value_per_contract": 0.00068,
    "value_per_contract": 0.00068,
-   "low": 0.0006,
+   "low": 0.00061,
    "high": 0.00076,
    "action": "normal"
   },
   "maker|prop": {
-   "n": 113141,
+   "n": 113143,
    "hit_rate": 0.0012,
    "raw_value_per_contract": 1e-05,
    "value_per_contract": 1e-05,
@@ -48,7 +48,7 @@
    "action": "normal"
   },
   "maker|moneyline": {
-   "n": 18051,
+   "n": 18055,
    "hit_rate": 0.0014,
    "raw_value_per_contract": 4e-05,
    "value_per_contract": 4e-05,
@@ -57,7 +57,7 @@
    "action": "normal"
   },
   "taker|prop": {
-   "n": 424055,
+   "n": 424080,
    "hit_rate": 0.0019,
    "raw_value_per_contract": 0.00015,
    "value_per_contract": 0.00015,
@@ -66,7 +66,7 @@
    "action": "normal"
   },
   "taker|moneyline": {
-   "n": 71512,
+   "n": 71516,
    "hit_rate": 0.0064,
    "raw_value_per_contract": 0.00066,
    "value_per_contract": 0.00066,
@@ -93,7 +93,7 @@
    "action": "normal"
   },
   "maker|prop|nba": {
-   "n": 99989,
+   "n": 99990,
    "hit_rate": 0.001,
    "raw_value_per_contract": 1e-05,
    "value_per_contract": 1e-05,
@@ -129,7 +129,7 @@
    "action": "normal"
   },
   "maker|moneyline|wcbb": {
-   "n": 14007,
+   "n": 14011,
    "hit_rate": 0.0019,
    "raw_value_per_contract": 5e-05,
    "value_per_contract": 5e-05,
@@ -183,7 +183,7 @@
    "action": "normal"
   },
   "maker|prop|nfl": {
-   "n": 7142,
+   "n": 7143,
    "hit_rate": 0.0025,
    "raw_value_per_contract": 2e-05,
    "value_per_contract": 2e-05,
@@ -336,7 +336,7 @@
    "action": "normal"
   },
   "taker|prop|nba": {
-   "n": 275694,
+   "n": 275719,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": 0.0,
@@ -372,12 +372,12 @@
    "action": "normal"
   },
   "taker|moneyline|wcbb": {
-   "n": 41261,
-   "hit_rate": 0.011,
+   "n": 41265,
+   "hit_rate": 0.0111,
    "raw_value_per_contract": 0.00114,
    "value_per_contract": 0.00114,
-   "low": 0.00082,
-   "high": 0.00145,
+   "low": 0.00083,
+   "high": 0.00146,
    "action": "normal"
   },
   "taker|total|nba": {
@@ -669,7 +669,7 @@
    "action": "normal"
   },
   "maker|prop|nba|50-80c|3-12h": {
-   "n": 8222,
+   "n": 8223,
    "hit_rate": 0.0012,
    "raw_value_per_contract": 4e-05,
    "value_per_contract": 3e-05,
@@ -804,7 +804,7 @@
    "action": "normal"
   },
   "maker|moneyline|wcbb|50-80c|>12h": {
-   "n": 3052,
+   "n": 3054,
    "hit_rate": 0.0026,
    "raw_value_per_contract": 0.00017,
    "value_per_contract": 0.00014,
@@ -966,7 +966,7 @@
    "action": "normal"
   },
   "maker|moneyline|wcbb|20-50c|>12h": {
-   "n": 2123,
+   "n": 2125,
    "hit_rate": 0.0005,
    "raw_value_per_contract": 1e-05,
    "value_per_contract": -4e-05,
@@ -1137,7 +1137,7 @@
    "action": "normal"
   },
   "maker|prop|nfl|<20c|>12h": {
-   "n": 2036,
+   "n": 2037,
    "hit_rate": 0.0005,
    "raw_value_per_contract": 6e-05,
    "value_per_contract": 1e-05,
@@ -2271,7 +2271,7 @@
    "action": "normal"
   },
   "taker|prop|nba|<20c|3-12h": {
-   "n": 70599,
+   "n": 70619,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -0.0,
@@ -2280,7 +2280,7 @@
    "action": "normal"
   },
   "taker|prop|nba|>80c|3-12h": {
-   "n": 34430,
+   "n": 34435,
    "hit_rate": 0.0,
    "raw_value_per_contract": 0.0,
    "value_per_contract": -0.0,
@@ -2829,12 +2829,12 @@
    "action": "normal"
   },
   "taker|moneyline|wcbb|50-80c|>12h": {
-   "n": 690,
-   "hit_rate": 0.658,
-   "raw_value_per_contract": 0.068,
-   "value_per_contract": 0.06594,
-   "low": 0.06334,
-   "high": 0.06855,
+   "n": 694,
+   "hit_rate": 0.6585,
+   "raw_value_per_contract": 0.06806,
+   "value_per_contract": 0.06601,
+   "low": 0.06341,
+   "high": 0.06861,
    "action": "normal"
   },
   "taker|prop|nba|>80c|>12h": {
