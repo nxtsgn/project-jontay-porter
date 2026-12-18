@@ -329,6 +329,7 @@ def push_private(data_dir, repo=None):
     first = git("rev-parse", "-q", "--verify", "HEAD", cwd=repo).returncode != 0
     if not first and git("diff", "--cached", "--quiet", cwd=repo).returncode == 0 and \
             git("rev-parse", "HEAD", cwd=repo).stdout == git("rev-parse", "-q", "--verify", "origin/main", cwd=repo).stdout:
+        push_alert(repo)  # nothing new in the logs is just what a dead live bot looks like
         return
     git("commit", "-qm", f"live logs {now_iso()}", *([] if first else ["--amend"]), cwd=repo)
     r = git("push", "-q", "--force", "origin", "HEAD:main", cwd=repo)
@@ -343,11 +344,14 @@ def push_alert(repo):
     every copy, which would use up GitHub's free minutes. What was last sent is kept in .git, so a restart doesn't repeat it."""
     import stop_alert  # here, so a mistake in it can't keep the hedger or the live bot from starting
     sent = repo / ".git" / "alert-sent"
-    p = stop_alert.problem(json.loads((repo / "live_status.json").read_text()))
+    # with the time: a live bot that went quiet is reported from here, as GitHub's hourly check often doesn't run
+    p = stop_alert.problem(json.loads((repo / "live_status.json").read_text()), datetime.now(timezone.utc))
     key = p[0] if p else "ok"
     if key == (sent.read_text() if sent.exists() else "ok"):
         return
-    r = git("push", "-q", "--force", "origin", "HEAD:alert", cwd=repo)
+    # a commit of its own: pushing one the branch already has would not start the email
+    new = git("commit-tree", "HEAD^{tree}", "-m", f"alert {now_iso()} {key}", cwd=repo).stdout.strip()
+    r = git("push", "-q", "--force", "origin", f"{new or 'HEAD'}:refs/heads/alert", cwd=repo)
     if r.returncode == 0:
         sent.write_text(key)
     else:  # tried again with the next copy

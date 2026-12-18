@@ -29,7 +29,7 @@ def az(s):
 
 def problem(s, now=None):
     """(key, title, text) if the owner should hear about it, else None. The key is the same for as long as the problem is.
-    now=None skips the quiet check (the server asking about its own fresh status)."""
+    now=None skips the quiet check."""
     if s.get("test"):
         return f"test {s['test']}", "Test: this is what a stop alert looks like", "Nothing is wrong. This checks that the email arrives."
     k, quiet = s.get("killed"), now is not None and now - _t(s["at"]) > timedelta(minutes=QUIET_MIN)

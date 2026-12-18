@@ -2,7 +2,9 @@
 import json
 import sys
 import tempfile
+import time
 import unittest
+from datetime import timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -1326,7 +1328,7 @@ class Private(unittest.TestCase):
             show = lambda ref: hedger.git("show", f"{ref}:live_status.json", cwd=remote).stdout  # noqa: E731
 
             def copy(n, killed=None):
-                text = json.dumps(dict(at=f"2026-12-18T20:0{n}:00Z", mode="live", killed=killed, note=""))
+                text = json.dumps(dict(at=lr.now_iso(time.time() + n - 10), mode="live", killed=killed, note=""))
                 (d / "live_status.json").write_text(text)
                 hedger.push_private(d, repo)
                 return text
@@ -1358,6 +1360,24 @@ class Private(unittest.TestCase):
             hook.unlink()
             again = copy(8, k)
             self.assertEqual(show("alert"), again)
+            # the live bot dies straight after a recovery: its files stop changing, and that is sent once, then its return
+            copy(9)
+            head = lambda: hedger.git("rev-parse", "alert", cwd=remote).stdout  # noqa: E731
+            seen, real = [head()], hedger.datetime
+            later = real.now(hedger.timezone.utc) + timedelta(minutes=31)
+            try:
+                hedger.datetime = type("Later", (real,), {"now": classmethod(lambda cls, tz=None: later)})
+                for _ in range(2):
+                    hedger.push_private(d, repo)
+                    seen.append(head())
+            finally:
+                hedger.datetime = real
+            self.assertNotEqual(seen[0], seen[1])
+            self.assertEqual(seen[1], seen[2])
+            self.assertIn("quiet", (repo / ".git" / "alert-sent").read_text())
+            copy(9.5)
+            self.assertNotEqual(head(), seen[2])
+            self.assertEqual((repo / ".git" / "alert-sent").read_text(), "ok")
 
 
 if __name__ == "__main__":
