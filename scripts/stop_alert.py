@@ -62,7 +62,7 @@ def act(p, issues, api, owner):
     if not p:
         for i in mine:
             # one call, so one email: a comment and a close would be two
-            api("PATCH", f"/issues/{i['number']}", {"state": "closed", "title": f"Over, running normally again: {i['title']}"})
+            api("PATCH", f"/issues/{i['number']}", {"state": "closed", "title": f"Over: {i['title']}"})
         return
     key, title, text = p
     body = f"{text}\n\n{MARK}{json.dumps(key)} -->"

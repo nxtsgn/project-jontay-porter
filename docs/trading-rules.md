@@ -78,11 +78,12 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
 ## Stop alerts
 GitHub emails you when the bot stops itself, pauses for the day after losing $5, or isn't in live mode (within about 10 minutes),
 and when its status goes quiet for 30 minutes, because the bot or its server is down (within about an hour or two). You get one
-email per problem, and one when it's running normally again. They come from an issue in the private `jontay-live-logs` repo. If
+email per problem, and one when the problem is over. They come from an issue in the private `jontay-live-logs` repo. If
 GitHub itself is down, they can be late.
 
-**Not covered:** a bot that is running but has nothing to trade on, because the price collector has stalled, it can't read its
-positions or results, or no trade is good enough. It places nothing then, so no money is at risk. The dashboard shows it.
+**Not covered:** a bot that is running but can't trade, because the price collector has stalled, or it can't read its positions or
+results. It places nothing new then, but orders already waiting can still fill (they expire within 15 minutes) and open
+positions stay open. The dashboard shows a stalled collector, but not unreadable positions or results.
 
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.
