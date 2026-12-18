@@ -576,7 +576,7 @@ class Runner:
         # real results: bet size, daily loss stop and total loss stop (see results())
         self.peak, self.settled, self.settle_tried = st.get("peak"), dict(st.get("settled", {})), {}
         self.size, self.limits, self.loss_stop, self.real = 1.0, self.rules, "", {}
-        self.results_error = self.write_error = None
+        self.results_error, self.write_errors = None, {}  # file -> why its last write failed
         # Every row of live_fills.csv is also kept in the state file, per mode. Results are worked out from this copy, and the
         # log must say exactly the same (check_log), so damage to either one shows. None = no copy yet (adopt_log).
         st = drop_first_tries(st, self.clock()) if st.get("mode") != mode else st
@@ -755,13 +755,14 @@ class Runner:
     # ------------------------------------------------------------------ logging
     def disk(self, what, fn):
         """Run one file write. A failed one (full disk) must not cut short the hedge, kill or cancel it is part of: it stops
-        new orders instead (blocked()) until a save works again. True if it worked."""
+        new orders instead (blocked()) until that file can be written again. True if it worked."""
         try:
             fn()
+            self.write_errors.pop(what, None)
             return True
         except OSError as e:
-            self.write_error = f"can't write {what}: {e}"
-            print(f"{now_iso()} ERROR {self.write_error}", file=sys.stderr)
+            self.write_errors[what] = f"can't write {what}: {e}"
+            print(f"{now_iso()} ERROR {self.write_errors[what]}", file=sys.stderr)
             return False
 
     def log(self, name, fields, row):
@@ -827,8 +828,7 @@ class Runner:
             off_killed=sorted(self.off_killed), seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
             book={f"{v}|{m}": q for (v, m), q in self.book.items()}, unlogged=self.unlogged,
             fills={**self.kept, **({} if self.ledger is None else {self.mode: self.ledger})}), indent=1) + "\n"
-        if self.disk("live_state.json", lambda: write_whole(self.state_file, text)):
-            self.write_error = None
+        return self.disk("live_state.json", lambda: write_whole(self.state_file, text))
 
     def drop(self, oid):
         """An order stops resting: remember it, so a fill that beat the cancel is still hedged."""
@@ -883,14 +883,16 @@ class Runner:
             return f"unhedged exposure ${unhedged_usd:.2f} over the limit"
         if self.clock() < self.lost_until:
             return "an order got no answer and couldn't be cancelled yet"
-        return self.write_error or self.loss_stop
+        return next(iter(self.write_errors.values()), "") or self.loss_stop
 
     # ------------------------------------------------------------------ real results
     def results(self):
         """Bet size and loss stops from what the live bot really won and lost. Anything unreadable stops new orders, and so
         does a log that isn't the same as our own copy; the loss limits are still checked then, on our copy."""
-        if self.write_error:
-            self.save()  # clears it if the disk works again
+        if "live_state.json" in self.write_errors:  # try again what failed (write_unlogged does the fill log)
+            self.save()
+        if "live_orders.csv" in self.write_errors:
+            self.log_order("disk_check", "kalshi", "*", "", "", 0, 1)
         try:
             now = datetime.fromtimestamp(self.clock(), timezone.utc)
             fills = self.fill_log()
@@ -1053,7 +1055,8 @@ class Runner:
                                    expires_ts=int(now + ORDER_LIFE_S))["body"]
         if w["ticker"] not in self.touched:
             self.touched.add(w["ticker"])
-            self.save()
+        if not self.save():  # every time: an order we couldn't note down (or a kill a full disk lost) must not go out
+            return
         self.ours[w["ticker"]] = w["hedge_slug"]
         try:
             oid, remaining, err = self.call("kalshi", self.k.place, body)
@@ -1374,9 +1377,10 @@ def main():
         # kept: the fills (a reset must not lose a loss), and postponed games that already stopped the bot
         old = drop_first_tries(old, time.time())
         keep = {k: old[k] for k in ("off_killed", "fills", "unlogged") if old.get(k)}
-        state.unlink(missing_ok=True)
-        if keep:
+        if keep:  # replaced in one step: if the write fails, the old state (and its kill) is still there
             write_whole(state, json.dumps(keep) + "\n")
+        else:
+            state.unlink(missing_ok=True)
         print("kill cleared; restart the service to resume")
         return
     rules = trader.load_rules()

@@ -741,7 +741,7 @@ class Crash(Base):
                 self.assertEqual(len(self.r.pending), 1)  # still retried
                 self.r.disk = real
                 self.r.sync()
-                self.assertEqual((self.r.real["result"], self.r.results_error, self.r.write_error), (-4.02, None, None))
+                self.assertEqual((self.r.real["result"], self.r.results_error, self.r.write_errors), (-4.02, None, {}))
                 self.assertEqual(len(self.rows("live_fills.csv")), 1)
                 self.assertTrue(json.loads((Path(self.tmp.name) / "live_state.json").read_text())["killed"])
 
@@ -757,6 +757,46 @@ class Crash(Base):
         self.t[0] += 20
         self.r.sync()
         self.assertEqual(len(self.k.orders), 2)
+
+    def test_restart_on_a_full_disk_sends_nothing(self):
+        n, real = self.k.n, lr.write_whole
+        lr.write_whole = lambda *a: (_ for _ in ()).throw(OSError("No space left"))
+        try:
+            self.r.kill("test")
+            self.r = self.make()
+            for _ in range(3):
+                self.t[0] += 20
+                self.r.sync()
+            self.assertEqual(self.k.n, n)
+        finally:
+            lr.write_whole = real
+
+    def test_order_log_alone_unwritable(self):
+        real = self.full_disk("live_orders.csv")
+        self.r.log_order("skip", "kalshi", "x", "", "", 0, 0)
+        n = self.k.n
+        for _ in range(3):
+            self.t[0] += 20
+            self.r.sync()
+            self.r.save()
+        self.assertEqual((self.k.orders, self.k.n), ({}, n))
+        self.r.disk = real
+        self.t[0] += 20
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 2)
+
+    def test_failed_reset_loses_nothing(self):
+        self.unhedged_fill()
+        self.r.poll_fills()
+        state, real = Path(self.tmp.name) / "live_state.json", lr.write_whole
+        before = state.read_text()
+        lr.write_whole = lambda *a: (_ for _ in ()).throw(OSError("No space left"))
+        try:
+            with self.assertRaises(OSError):
+                GamesOff.reset_with(self, None)
+        finally:
+            lr.write_whole = real
+        self.assertEqual(state.read_text(), before)
 
     def test_reset_in_the_middle_of_a_hedge(self):
         self.fill(self.oid, 10)
