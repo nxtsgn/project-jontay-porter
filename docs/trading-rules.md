@@ -1,8 +1,8 @@
 # Trading rules (live with real money since 2026-12-17)
 
 This is the plain-English version of [`config/trading_rules.json`](../config/trading_rules.json), which is the rule book: if the
-two ever disagree, the config wins. You approved the rules and switched the bot to live on Dec 17, 2026. Where the running bot
-doesn't do everything the rules say, it's listed under [Known gaps](#known-gaps-checked-dec-17).
+two ever disagree, the config wins. You approved the rules and switched the bot to live on Dec 17, 2026. The $5 unhedged
+limit pauses the bot instead of stopping it (your choice, Dec 18).
 
 ## Money
 - **$50 on Kalshi, $50 on Polymarket US.** The bot holds back **$1 on each Kalshi exchange it trades on** for fees (a Kalshi fee on
@@ -38,7 +38,7 @@ doesn't do everything the rules say, it's listed under [Known gaps](#known-gaps-
   and the daily health check fails if one ever gets through. (Nov 12: Polymarket US briefly showed Virginia at 3¢ while
   Kalshi had them near 69¢. The practice trader took it and was credited +$16.05, which has been removed.)
 - **The hedge can't cost more than 3¢ worse than planned.** If it would, the bot holds the unhedged leg, adds no new trades and
-  keeps trying at that limit. After 15 seconds the kill switch trips. Nothing messages you; it shows on the live dashboard.
+  keeps trying at that limit. After 15 seconds the kill switch trips. You get an [email](#stop-alerts).
 - **Pull the order if the hedge moves.** While a Kalshi order waits, the bot watches the Polymarket US price it would hedge
   at. As soon as that price makes the trade lose money after fees, the Kalshi order is cancelled, so it can't fill into a
   one-sided bet. The next run places a fresh order at the new prices if there's still a profit.
@@ -75,10 +75,11 @@ doesn't do everything the rules say, it's listed under [Known gaps](#known-gaps-
   - a leg can't be hedged within 15 seconds, or
   - a hedge fills at a worse price than its limit, which should be impossible.
 
-## Known gaps (checked Dec 17)
-- **Going over $5 unhedged pauses the bot instead of killing it.** The config lists it as a kill reason. One normal $10 order can
-  go over $5 by itself until its hedge fills, so a literal kill could trip on ordinary fills. The 15-second limit still kills it.
-- **Nothing messages you when the bot stops.** It only shows on the live dashboard.
+## Stop alerts
+GitHub emails you when the bot stops itself, pauses for the day after losing $5, or isn't in live mode (within about 10 minutes),
+and when its status goes quiet for 30 minutes, because the bot or its server is down (within about an hour or two). You get one
+email per problem, and one when it's running normally again. They come from an issue in the private `jontay-live-logs` repo. If
+GitHub itself is down, they can be late.
 
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.

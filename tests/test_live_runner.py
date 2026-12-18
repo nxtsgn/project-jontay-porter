@@ -1091,12 +1091,41 @@ class Private(unittest.TestCase):
             for k, v in (("user.name", "t"), ("user.email", "t@t")):
                 hedger.git("config", k, v, cwd=repo)
             hedger.git("remote", "add", "origin", str(remote), cwd=repo)
-            for text in ("1", "2", "2"):
+            show = lambda ref: hedger.git("show", f"{ref}:live_status.json", cwd=remote).stdout  # noqa: E731
+
+            def copy(n, killed=None):
+                text = json.dumps(dict(at=f"2026-12-18T20:0{n}:00Z", mode="live", killed=killed, note=""))
                 (d / "live_status.json").write_text(text)
                 hedger.push_private(d, repo)
-            self.assertEqual(hedger.git("ls-tree", "--name-only", "main", cwd=remote).stdout.split(), ["live_status.json"])
-            self.assertEqual(hedger.git("show", "main:live_status.json", cwd=remote).stdout, "2")
+                return text
+            copy(1)
+            two = copy(2)
+            copy(2)
+            self.assertEqual(hedger.git("ls-tree", "-r", "--name-only", "main", cwd=remote).stdout.split(),
+                             [".github/workflows/alerts.yml", "live_status.json", "stop_alert.py"])
+            self.assertEqual(show("main"), two)
             self.assertEqual(hedger.git("rev-list", "--count", "main", cwd=remote).stdout.strip(), "1")
+            # the alert branch moves only when the bot stops, gives a new reason or recovers
+            self.assertEqual(show("alert"), "")
+            k = dict(reason="STOP file", at="2026-12-18T20:03:00Z")
+            stopped = copy(3, k)
+            self.assertEqual(show("alert"), stopped)
+            copy(4, k)
+            self.assertEqual(show("alert"), stopped)
+            worse = copy(5, dict(k, reason="STOP file; also a game we hold is off"))
+            self.assertEqual(show("alert"), worse)
+            ok = copy(6)
+            self.assertEqual(show("alert"), ok)
+            # a push that fails is tried again with the next copy
+            hedger.git("config", "receive.denyDeletes", "true", cwd=remote)
+            hook = remote / "hooks" / "update"
+            hook.write_text('#!/bin/sh\n[ "$1" != refs/heads/alert ]\n')
+            hook.chmod(0o755)
+            copy(7, k)
+            self.assertEqual(show("alert"), ok)
+            hook.unlink()
+            again = copy(8, k)
+            self.assertEqual(show("alert"), again)
 
 
 if __name__ == "__main__":

@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from find_arbs import fee, kalshi_maker_fee  # noqa: E402
 from maker_sim import DEFAULT_DELAY_S, KALSHI, ORDER_LIFETIME_S, epoch, get, hedge_levels  # noqa: E402
 from gap_scanner import GapScanner  # noqa: E402
+import stop_alert  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SYNC_S, POLL_S, PUSH_S, UPDATE_S = 20, 5, 600, 1800  # sync: a new run's orders are known ~20 s sooner
@@ -319,6 +320,9 @@ def push_private(data_dir, repo=None):
     for name in SHARED_PRIVATELY:
         if (Path(data_dir) / name).exists():
             shutil.copyfile(Path(data_dir) / name, repo / name)
+    for src, dst in ALERT_FILES.items():
+        (repo / dst).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / src, repo / dst)
     git("add", "-A", cwd=repo)
     first = git("rev-parse", "-q", "--verify", "HEAD", cwd=repo).returncode != 0
     if not first and git("diff", "--cached", "--quiet", cwd=repo).returncode == 0 and \
@@ -328,8 +332,26 @@ def push_private(data_dir, repo=None):
     r = git("push", "-q", "--force", "origin", "HEAD:main", cwd=repo)
     if r.returncode != 0:
         print(f"WARN private push failed: {r.stderr.strip()[:200]}", file=sys.stderr)
+        return
+    push_alert(repo)
 
 
+def push_alert(repo):
+    """Push the `alert` branch when the bot stops, changes its reason or recovers: that starts the email (stop_alert.py). Not on
+    every copy, which would use up GitHub's free minutes. What was last sent is kept in .git, so a restart doesn't repeat it."""
+    sent = repo / ".git" / "alert-sent"
+    p = stop_alert.problem(json.loads((repo / "live_status.json").read_text()))
+    key = p[0] if p else "ok"
+    if key == (sent.read_text() if sent.exists() else "ok"):
+        return
+    r = git("push", "-q", "--force", "origin", "HEAD:alert", cwd=repo)
+    if r.returncode == 0:
+        sent.write_text(key)
+    else:  # tried again with the next copy
+        print(f"WARN alert push failed: {r.stderr.strip()[:200]}", file=sys.stderr)
+
+
+ALERT_FILES = {"scripts/stop_alert.py": "stop_alert.py", "deploy/live-logs/alerts.yml": ".github/workflows/alerts.yml"}
 PRIVATE_REPO = Path.home() / "live-logs"
 SHARED_PRIVATELY = ("live_orders.csv", "live_fills.csv", "live_status.json")
 PUBLISHED = ("fast_hedges.csv", "gap_episodes.csv", "reverse_hedges.csv", "status.json")

@@ -1,0 +1,20 @@
+name: stop-alerts
+# Lives in the private live-logs repo; hedger.push_private copies it there from deploy/live-logs/ in the main repo.
+on:
+  push:
+    branches: [alert]        # the server pushes this branch only when the bot stops or recovers
+  schedule:
+    - cron: "23 * * * *"     # is the status file still being updated?
+permissions:
+  contents: read
+  issues: write
+concurrency: stop-alerts
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 stop_alert.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
