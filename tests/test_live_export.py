@@ -1,4 +1,5 @@
 """The live dashboard's numbers: only real orders count, retries don't double count, leftovers count as lost."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -24,6 +25,20 @@ def order(action, ts, oid="o1", ok="1", detail=""):
 class LiveExport(unittest.TestCase):
     def test_dry_run_rows_are_ignored(self):
         self.assertEqual([r["x"] for r in le.live_rows("mode,x\ndry_run,1\nlive,2\n")], ["2"])
+
+    def test_never_exports_results_that_hide_a_loss(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for status, log in (({"results_error": "the fill log is damaged"}, ""), ({}, "mode,fill_id\nliv,a\n")):
+                (Path(d) / "live_status.json").write_text(json.dumps(dict(status, at="2026-12-18T01:00:00Z", mode="live")))
+                (Path(d) / "live_fills.csv").write_text(log)
+                argv, sys.argv = sys.argv, ["x", "--data", d, "--hedger", d, "--out", d + "/out"]
+                try:
+                    with self.assertRaises((SystemExit, ValueError)) as e:
+                        le.main()
+                    self.assertRegex(str(e.exception), "can't be trusted|unreadable row")
+                finally:
+                    sys.argv = argv
 
     def test_hedged_fill(self):
         r = le.fill_table([fill()])[0]

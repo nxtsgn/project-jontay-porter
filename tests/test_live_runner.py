@@ -508,7 +508,11 @@ class RealResults(Base):
         row = dict(mode=mode, fill_id=fid, kalshi_order_id="o", fill_ts=lr.now_iso(self.t[0] if at is None else at), ticker=ticker,
                    raw_side="yes", fill_px=px, fill_qty=qty, kalshi_fee=0, hedged_qty=hedged, hedge_avg_px=avg, pmus_fee=0,
                    unhedged_qty=left, event_time=lr.now_iso(self.t[0] + hours_to_game * 3600))
-        self.r.log("live_fills.csv", lr.FILL_FIELDS, row)
+        if mode == self.r.mode:
+            self.r.results()  # as in a running bot, which has its own copy of the log before the first fill
+            self.r.record(row)
+        else:
+            self.r.log("live_fills.csv", lr.FILL_FIELDS, row)
 
     def test_base_size_with_no_results(self):
         self.r.sync()
@@ -583,6 +587,15 @@ class RealResults(Base):
         self.assertIn("can't work out real results", self.r.note)
         self.assertEqual(self.k.orders, {})
 
+    def test_hedge_without_a_price_counts_at_its_limit(self):
+        real = lr.signed
+        answers = iter([(200, {"id": "x"}), (200, {"order": {"cumQuantity": "4"}})])
+        lr.signed = lambda *a, **k: next(answers)
+        try:
+            self.assertEqual(lr.PmusLive().buy_ioc(S0, "no", 0.58, 4)[:2], (4.0, 0.58))
+        finally:
+            lr.signed = real
+
 
 class DamagedLog(Base):
     """A damaged fill log must stop new orders, never read as a smaller loss."""
@@ -597,7 +610,7 @@ class DamagedLog(Base):
         self.path = Path(self.tmp.name) / "live_fills.csv"
         self.good = self.path.read_text()
 
-    def blocked(self, why="can't work out real results"):
+    def blocked(self, why="the fill log is damaged"):
         self.r.sync()
         self.assertEqual(self.k.orders, {})
         self.assertIn(why, self.r.blocked())
@@ -614,11 +627,16 @@ class DamagedLog(Base):
                     self.r.write_status()
                     self.assertTrue(json.loads((Path(self.tmp.name) / "live_status.json").read_text())["results_error"])
 
-    def test_hedge_price_or_fee_missing_on_a_hedged_fill(self):
-        for kw in (dict(avg=""), dict(avg="nan"), dict(avg=5.5)):
-            self.path.write_text(self.good)
-            self.log_fill(fid="b", **kw)
-            self.blocked()
+    def test_any_plausible_but_wrong_value(self):
+        """Every one of these reads as a smaller loss."""
+        lines = self.good.splitlines()
+        row = dict(zip(lines[0].split(","), lines[1].split(",")))
+        for ch in (dict(pmus_fee="-50"), dict(kalshi_fee="-900"), dict(fill_ts="2062" + row["fill_ts"][4:]), dict(fill_qty="2"),
+                   dict(hedged_qty="20", hedge_avg_px="0.5"), dict(fill_px="0.03"), dict(raw_side="no"), dict(mode="dry_run")):
+            self.path.write_text(lines[0] + "\n" + ",".join(dict(row, **ch).values()) + "\n")
+            with self.subTest(ch):
+                self.blocked()
+                self.assertEqual(self.r.real["today"], -6.0)  # the loss itself is still known
 
     def test_missing_shortened_or_emptied_file(self):
         self.log_fill(fid="b", hours_to_game=5)
@@ -632,16 +650,129 @@ class DamagedLog(Base):
                         self.r = self.make()
                     self.blocked()
 
-    def test_repaired_file_is_read_again(self):
-        self.path.write_text("junk")
+    def test_new_fills_do_not_make_up_for_lost_ones(self):
+        self.path.unlink()
         self.blocked()
-        self.path.write_text(self.good)
-        self.blocked("daily loss stop: $6.00")
-        self.assertIsNone(self.r.results_error)
+        self.log_fill(fid="b", hours_to_game=5)
+        self.blocked()
+        self.assertEqual(self.r.real["today"], -6.0)
 
-    def test_rows_of_one_fill_must_agree(self):
-        self.log_fill(hedged=0, avg="", left=20, qty=20, px=0.01, hours_to_game=5)
-        self.blocked()
+    def test_repaired_file_is_read_again(self):
+        self.log_fill(fid="b", hedged=0, avg="", left=1, qty=1, hours_to_game=5)
+        self.log_fill(fid="b", hedged=1, left=0, qty=1, hours_to_game=5)  # a retry: two rows, one fill
+        good = self.path.read_text()
+        for bad in ("junk", good.replace(",b,", ",c,", 1)):
+            self.path.write_text(bad)
+            self.blocked()
+            self.path.write_text(good)
+            self.blocked("daily loss stop: $6")
+            self.assertIsNone(self.r.results_error)
+
+    def test_reset_keeps_the_losses(self):
+        for damage in (False, True):
+            if damage:
+                self.path.unlink()
+            GamesOff.reset_with(self, None)
+            self.r = self.make()
+            self.blocked("the fill log is damaged" if damage else "daily loss stop: $6.00")
+            self.assertEqual(self.r.real["today"], -6.0)
+
+    def test_state_file_gone(self):
+        (Path(self.tmp.name) / "live_state.json").unlink()
+        self.r = self.make()
+        self.blocked("daily loss stop: $6.00")  # from the log
+
+    def test_first_start_needs_every_fill_seen(self):
+        state = Path(self.tmp.name) / "live_state.json"
+        st = json.loads(state.read_text())
+        del st["fills"]
+        state.write_text(json.dumps(dict(st, seen_fills=["a", "gone"])))
+        self.r = self.make()
+        self.blocked("can't work out real results")
+        self.assertIn("lacks 1 fill", self.r.loss_stop)
+        self.log_fill(fid="gone", hours_to_game=5)  # still hedged and kept, and it was the one missing
+        self.blocked("daily loss stop: $6.00")
+
+
+class Crash(Base):
+    """A fill is on disk as being hedged or as logged, whatever fails in between."""
+
+    def setUp(self):
+        super().setUp()
+        self.src = plan_rows(n=2)
+        self.r.sync()
+        self.p.fill_ratio = 0
+        self.oid = next(iter(self.k.orders))
+
+    def unhedged_fill(self):
+        self.fill(self.oid, 10)  # $4
+        self.r.poll_fills()
+        self.t[0] += 20
+
+    def full_disk(self, *names):
+        real = self.r.disk
+        self.r.disk = lambda what, fn: real(what, (lambda: (_ for _ in ()).throw(OSError("No space left"))) if what in names or not names else fn)
+        return real
+
+    def test_crash_between_state_and_log(self):
+        self.unhedged_fill()
+
+        def die():
+            raise KeyboardInterrupt
+        self.r.write_unlogged = die
+        with self.assertRaises(KeyboardInterrupt):
+            self.r.poll_fills()
+        self.assertEqual(self.rows("live_fills.csv"), [])
+        for _ in range(2):
+            self.r = self.make()
+            self.r.results()
+            self.assertEqual((self.r.real["result"], self.r.results_error), (-4.02, None))
+            self.assertEqual(len(self.rows("live_fills.csv")), 1)
+
+    def test_failed_log_write_still_kills_and_is_made_up_for(self):
+        for names in (("live_fills.csv",), ()):
+            with self.subTest(names):
+                self.setUp()
+                self.unhedged_fill()
+                real = self.full_disk(*names)
+                self.r.poll_fills()
+                self.assertIn("unhedged", self.r.killed["reason"])
+                self.assertEqual(self.k.orders, {})
+                self.assertEqual(len(self.r.pending), 1)  # still retried
+                self.r.disk = real
+                self.r.sync()
+                self.assertEqual((self.r.real["result"], self.r.results_error, self.r.write_error), (-4.02, None, None))
+                self.assertEqual(len(self.rows("live_fills.csv")), 1)
+                self.assertTrue(json.loads((Path(self.tmp.name) / "live_state.json").read_text())["killed"])
+
+    def test_full_disk_stops_new_orders_until_it_works_again(self):
+        real = self.full_disk()
+        self.r.save()
+        n = self.k.n
+        self.t[0] += 20
+        self.r.sync()
+        self.assertEqual((self.k.orders, self.k.n), ({}, n))
+        self.assertIn("No space left", self.r.note)
+        self.r.disk = real
+        self.t[0] += 20
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 2)
+
+    def test_reset_in_the_middle_of_a_hedge(self):
+        self.fill(self.oid, 10)
+        self.r.poll_fills()
+        GamesOff.reset_with(self, None)
+        self.r = self.make()
+        self.r.results()
+        self.assertEqual(self.r.real["result"], -4.02)
+
+    def test_rows_after_a_half_row_or_in_an_empty_file(self):
+        p = Path(self.tmp.name) / "live_fills.csv"
+        for text in ("", "mode,fill_id\nlive,x"):
+            p.write_text(text)
+            self.r.log("live_fills.csv", lr.FILL_FIELDS, dict(mode="live", fill_id="z"))
+            self.assertTrue(p.read_text().startswith(text or "mode,hedge_key"))
+            self.assertTrue(p.read_text().splitlines()[-1].startswith("live,"))
 
 
 def plans_for(markets, count=10):
@@ -901,7 +1032,8 @@ class GamesOff(Base):
         self.test_position_on_a_postponed_game_kills()
         state = Path(self.tmp.name) / "live_state.json"
         self.reset_with(None)
-        self.assertEqual(json.loads(state.read_text()), {"off_killed": [self.G]})
+        kept = json.loads(state.read_text())
+        self.assertEqual((sorted(kept), kept["off_killed"], len(kept["fills"]["live"])), (["fills", "off_killed"], [self.G], 1))
         for junk in ('{"mode": "li', ""):  # a cut-off state file can still be reset
             self.reset_with(junk)
             self.assertFalse(state.exists())

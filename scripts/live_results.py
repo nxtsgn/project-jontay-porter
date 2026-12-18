@@ -3,8 +3,9 @@ dashboard shows them. Conservative: a loss counts at once, a locked profit only 
 left unhedged counts as a total loss until Kalshi settles the market.
 
 Anything in a row that can't be right raises: a damaged number must never read as 0, which would hide a loss from the stops.
-The live runner then places nothing new (Runner.results)."""
+The live runner keeps its own copy of every row and places nothing new when the two differ (Runner.check_log)."""
 import csv
+import io
 import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -63,16 +64,23 @@ def per_fill(rows):
     return out
 
 
-def read(path, mode="live"):
+def as_text(row, fields):
+    """A row the way it comes back from the csv file."""
+    return {k: "" if row.get(k) is None else str(row[k]) for k in fields}
+
+
+def parse(text):
+    """The rows of a fill log, every mode. A row with a damaged mode raises: it would otherwise just drop out."""
+    out = list(csv.DictReader(io.StringIO(text, newline=""), strict=True))
+    for r in out:
+        if r.get("mode") not in MODES or None in r or None in r.values():
+            raise ValueError(f"unreadable row in live_fills.csv: {str(list(r.values()))[:120]}")
+    return out
+
+
+def rows(path):
     p = Path(path)
-    if not p.exists():
-        return []
-    with p.open(newline="") as fh:
-        rows = list(csv.DictReader(fh, strict=True))
-    for r in rows:  # a row with a damaged mode would otherwise just drop out
-        if r.get("mode") not in MODES or None in r:
-            raise ValueError(f"unreadable row in {p.name}: {str(list(r.values()))[:120]}")
-    return per_fill([r for r in rows if r["mode"] == mode])
+    return parse(p.read_bytes().decode()) if p.exists() else []
 
 
 def game_over(x, now):

@@ -57,8 +57,9 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   **4 prop hedges open** (2 until Dec 8), **$5 per leg**.
 
 ## Stop rules
-- **If the bot can't read its own results** (a damaged, missing or shortened fill log), it can't check the limits below, so it
-  cancels its waiting orders and places nothing new until the log is repaired.
+- **If the bot can't trust its own results:** it keeps two records of every fill (a log, and a copy in its state file). If they
+  differ in any way, or it can't write to its disk, it cancels its waiting orders and places nothing new until that is fixed.
+  It goes on hedging, and a reset doesn't clear it or forget past losses.
 - **Lose $5 in a day:** no new trades until the next day (Arizona time).
 - **Down $15 from the highest balance so far (15% of $100, scaled with the balance):** cancel every open order, stop
   completely, and wait for a person to reset it (see [below](#changing-or-restarting-the-live-bot)). Both loss limits use the live bot's real results, not the paper test.

@@ -95,6 +95,13 @@ def now_iso(t=None):
     return datetime.fromtimestamp(time.time() if t is None else t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def write_whole(path, text):
+    """Replace a file in one step, so a crash or a full disk leaves the old one and never half of the new one."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 def epoch(s):
     """Epoch seconds, keeping the fraction (Kalshi's fill times have microseconds; hedge times are measured from them)."""
     frac = s[19:].rstrip("Z")
@@ -297,8 +304,9 @@ class PmusLive:
             o = o.get("order") or o
             got = float(o.get("cumQuantity") or 0)
             ap = o.get("avgPx")
-            ap = float(ap.get("value") if isinstance(ap, dict) else (ap or 0))
-            spend = got * (ap if raw_side == "yes" else 1 - ap)
+            ap = float((ap.get("value") if isinstance(ap, dict) else ap) or 0)
+            # no price in the answer: count the worst one it can have been, our limit
+            spend = got * (limit_px if not ap else ap if raw_side == "yes" else 1 - ap)
         return got, (spend / got if got else None), fee_paid, f"id={d.get('id')}"
 
     def cancel_all(self):
@@ -563,14 +571,18 @@ class Runner:
         self.ours = self.load_ours()  # {Kalshi ticker: hedge slug} of every order ever sent in this mode; None = unreadable
         self.off_killed = set(st.get("off_killed", []))  # postponed games that already stopped us; survives --reset
         self.want_games, self.asked, self.skips = {}, set(), {}
-        self._fills = (None, [])
         self.last_pos = None  # the last good position read, for checks that use whatever is known
         self.lost_until = st.get("lost_until", 0)  # orders may be resting that we don't know of, until this time
         # real results: bet size, daily loss stop and total loss stop (see results())
         self.peak, self.settled, self.settle_tried = st.get("peak"), dict(st.get("settled", {})), {}
         self.size, self.limits, self.loss_stop, self.real = 1.0, self.rules, "", {}
-        self.fills_logged = st.get("fills_logged", 0) if st.get("mode") == mode else 0  # the log can't hold fewer than it did
-        self.results_error = None
+        self.results_error = self.write_error = None
+        # Every row of live_fills.csv is also kept in the state file, per mode. Results are worked out from this copy, and the
+        # log must say exactly the same (check_log), so damage to either one shows. None = no copy yet (adopt_log).
+        st = drop_first_tries(st, self.clock()) if st.get("mode") != mode else st
+        self.kept, self.unlogged = st.get("fills", {}), st.get("unlogged", [])  # unlogged: rows not yet known to be in the log
+        self.ledger = self.kept.get(mode)
+        self._same, self._per_fill = None, (None, [])
 
     # ------------------------------------------------------------------ rules
     def ph(self, k, d=None):
@@ -607,13 +619,61 @@ class Runner:
         return kp, pp
 
     def fill_log(self):
-        """live_fills.csv, parsed again only when it has changed (this is asked for every order in every sync)."""
+        """One dict per fill (live_results.per_fill), from our own copy of the rows."""
+        if self.ledger is None:
+            self.adopt_log()
+        if self._per_fill[0] != len(self.ledger):  # asked for every order in every sync; rows are only ever added
+            self._per_fill = (len(self.ledger), live_results.per_fill(self.ledger))
+        return self._per_fill[1]
+
+    def adopt_log(self):
+        """First start with this code, or the state file is gone: the log is all there is. Raises if it can't be right."""
+        rows = [r for r in live_results.rows(self.dir / "live_fills.csv") if r["mode"] == self.mode]
+        rows += [r for r in self.unlogged if r["mode"] == self.mode and r not in rows]
+        live_results.per_fill(rows)
+        missing = self.seen_fills - {r["fill_id"] for r in rows} - {x["fill"]["fill_id"] for x in self.pending}
+        if missing:
+            raise ValueError(f"live_fills.csv lacks {len(missing)} fill(s) the bot has seen: {sorted(missing)[:3]}")
+        self.ledger = rows
+        self.save()
+
+    def record(self, row):
+        """Add one row to our copy and the log. Our copy is saved first, so a crash in between loses nothing."""
+        row = live_results.as_text(row, FILL_FIELDS)
+        if self.ledger is not None:
+            self.ledger.append(row)
+        self.unlogged.append(row)
+        self.save()
+        self.write_unlogged()
+
+    def write_unlogged(self):
+        """Rows whose write to the log failed, or was cut off by a crash."""
+        if not self.unlogged or self.ledger is None:
+            return
+        try:
+            there = live_results.rows(self.dir / "live_fills.csv")
+        except (OSError, ValueError, csv.Error):
+            there = []  # damaged: new rows still go at its end
+        for r in list(self.unlogged):
+            if r not in there and not self.log("live_fills.csv", FILL_FIELDS, r):
+                return
+            self.unlogged.remove(r)
+        self.save()
+
+    def check_log(self):
+        """Raises unless the log has exactly the rows of our own copy."""
         p = self.dir / "live_fills.csv"
         st = p.stat() if p.exists() else None
-        stamp = st and (st.st_mtime_ns, st.st_size)
-        if self._fills[0] != stamp:
-            self._fills = (stamp, live_results.read(p, self.mode))
-        return self._fills[1]
+        stamp = (st and (st.st_mtime_ns, st.st_size), len(self.ledger))
+        if self._same == stamp:
+            return
+        log = [r for r in live_results.rows(p) if r["mode"] == self.mode]
+        key = lambda r: sorted(r.items())  # noqa: E731
+        if sorted(log, key=key) != sorted(self.ledger, key=key):
+            odd = next((r for r in log if r not in self.ledger), None) or next((r for r in self.ledger if r not in log), log[0] if log else {})
+            raise ValueError(f"live_fills.csv ({len(log)} rows) differs from the bot's own copy ({len(self.ledger)} rows), "
+                             f"first at fill {odd.get('fill_id')}")
+        self._same = stamp
 
     def held(self, strict=True):
         """{Kalshi ticker: hedge slug} we hold: fills whose game isn't over, fills being hedged, and real positions in any
@@ -693,14 +753,39 @@ class Runner:
                     self.kill(msg)
 
     # ------------------------------------------------------------------ logging
+    def disk(self, what, fn):
+        """Run one file write. A failed one (full disk) must not cut short the hedge, kill or cancel it is part of: it stops
+        new orders instead (blocked()) until a save works again. True if it worked."""
+        try:
+            fn()
+            return True
+        except OSError as e:
+            self.write_error = f"can't write {what}: {e}"
+            print(f"{now_iso()} ERROR {self.write_error}", file=sys.stderr)
+            return False
+
     def log(self, name, fields, row):
         path = self.dir / name
-        new = not path.exists()
-        with path.open("a", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
-            if new:
+
+        def write():
+            text = io.StringIO()
+            w = csv.DictWriter(text, fieldnames=fields, extrasaction="ignore")
+            old = path.stat().st_size if path.exists() else 0
+            if not old:
                 w.writeheader()
             w.writerow(row)
+            try:
+                with path.open("ab+") as fh:
+                    if old:  # a row cut off by a crash must not swallow this one
+                        fh.seek(-1, os.SEEK_END)
+                        if fh.read(1) != b"\n":
+                            fh.write(b"\r\n")
+                    fh.write(text.getvalue().encode())
+            except OSError:  # no half rows
+                if path.exists():
+                    os.truncate(path, old)
+                raise
+        return self.disk(name, write)
 
     def log_order(self, action, venue, market, side, price, qty, ok, order_id="", detail=""):
         self.log("live_orders.csv", ORDER_FIELDS, dict(
@@ -710,11 +795,11 @@ class Runner:
 
     def write_status(self):
         unhedged = sum(x["left"] for x in self.pending)
-        (self.dir / "live_status.json").write_text(json.dumps(dict(
+        self.disk("live_status.json", lambda: write_whole(self.dir / "live_status.json", json.dumps(dict(
             at=now_iso(self.clock()), mode=self.mode, killed=self.killed, resting=len(self.resting),
             unhedged_contracts=round(unhedged, 2), note=self.note, results_error=self.results_error, real=self.real, open_hedges=self.count_open(),
             fill_feed=bool(self.feed and self.feed.up),
-            gate=trader.live_allowed(self.rules) if self.mode != "live" else True), indent=1) + "\n")
+            gate=trader.live_allowed(self.rules) if self.mode != "live" else True), indent=1) + "\n"))
 
     def count_open(self):
         try:
@@ -737,10 +822,13 @@ class Runner:
 
     # ------------------------------------------------------------------ kill
     def save(self):
-        self.state_file.write_text(json.dumps(dict(
+        text = json.dumps(dict(
             mode=self.mode, killed=self.killed, lost_until=self.lost_until, peak=self.peak, settled=self.settled, pending=self.pending, orders={**self.gone, **self.resting},
-            off_killed=sorted(self.off_killed), fills_logged=self.fills_logged, seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
-            book={f"{v}|{m}": q for (v, m), q in self.book.items()}), indent=1) + "\n")
+            off_killed=sorted(self.off_killed), seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
+            book={f"{v}|{m}": q for (v, m), q in self.book.items()}, unlogged=self.unlogged,
+            fills={**self.kept, **({} if self.ledger is None else {self.mode: self.ledger})}), indent=1) + "\n"
+        if self.disk("live_state.json", lambda: write_whole(self.state_file, text)):
+            self.write_error = None
 
     def drop(self, oid):
         """An order stops resting: remember it, so a fill that beat the cancel is still hedged."""
@@ -795,14 +883,17 @@ class Runner:
             return f"unhedged exposure ${unhedged_usd:.2f} over the limit"
         if self.clock() < self.lost_until:
             return "an order got no answer and couldn't be cancelled yet"
-        return self.loss_stop
+        return self.write_error or self.loss_stop
 
     # ------------------------------------------------------------------ real results
     def results(self):
-        """Bet size and loss stops from what the live bot really won and lost. Anything unreadable stops new orders."""
+        """Bet size and loss stops from what the live bot really won and lost. Anything unreadable stops new orders, and so
+        does a log that isn't the same as our own copy; the loss limits are still checked then, on our copy."""
+        if self.write_error:
+            self.save()  # clears it if the disk works again
         try:
             now = datetime.fromtimestamp(self.clock(), timezone.utc)
-            fills = live_results.read(self.dir / "live_fills.csv", self.mode)
+            fills = self.fill_log()
             for x in fills:
                 if x["left"] and live_results.game_over(x, now) and x["ticker"] not in self.settled \
                         and self.clock() - self.settle_tried.get(x["ticker"], 0) > 600:
@@ -811,15 +902,9 @@ class Runner:
                     if yes is not None:
                         self.settled[x["ticker"]] = yes
             total, today = live_results.totals(fills, now, self.settled)
-            if len(fills) < self.fills_logged:
-                raise ValueError(f"live_fills.csv has {len(fills)} fills, it had {self.fills_logged}")
         except Exception as e:  # noqa: BLE001
             self.results_error = self.loss_stop = f"can't work out real results: {e!r}"
             return
-        self.results_error = None
-        if len(fills) > self.fills_logged:
-            self.fills_logged = len(fills)
-            self.save()
         b = self.rules["bankroll"]
         equity = b["kalshi_start"] + b["polymarket_us_start"] + total
         peak = max(equity, self.peak if self.peak is not None else equity)
@@ -836,6 +921,12 @@ class Runner:
         self.loss_stop = f"daily loss stop: ${-today:.2f} lost today" if -today >= ll["daily_loss_stop"] else ""
         if peak - equity >= ll["total_drawdown_kill"] and not self.killed:
             self.kill(f"real results are ${peak - equity:.2f} below their high (limit ${ll['total_drawdown_kill']:.2f})")
+        self.results_error = None
+        try:
+            self.write_unlogged()
+            self.check_log()
+        except Exception as e:  # noqa: BLE001
+            self.results_error = self.loss_stop = f"the fill log is damaged: {e}"
 
     def sized(self, w):
         """The trader plans at base size; scale to the size real results allow. None if that is too small to trade."""
@@ -1118,21 +1209,12 @@ class Runner:
 
     def finish(self, x, now, status):
         self.pending.remove(x)
-        self.save()  # at once: a fill hedged in the same pass was left "pending" on disk, so a restart hedged it again
+        row = fill_row(x, now, status, self.mode)
+        # saves at once, and both changes together: a fill is on disk as being hedged or as logged, never both or neither
+        self.record(row)
         o, f = x["o"], x["fill"]
-        avg = x["spend"] / x["got"] if x["got"] else None
-        locked = (1 - f["px"] - avg) * x["got"] - x["pfee"] - f["fee"] * (x["got"] / f["qty"]) if x["got"] else -f["fee"]
-        self.log("live_fills.csv", FILL_FIELDS, dict(
-            mode=self.mode, hedge_key=o["key"], kalshi_order_id=f["order_id"], fill_id=f["fill_id"], fill_ts=f["ts"],
-            seen_ts=now_iso(x["seen"]), hedged_ts=now_iso(now), seconds_to_hedge=round(now - x["first"], 2),
-            ticker=o["ticker"], raw_side=f["raw_side"], fill_px=f["px"], fill_qty=f["qty"], kalshi_fee=f["fee"],
-            hedge_market=o["hedge_slug"], hedge_side=o["hedge_raw"], hedge_limit=o["hedge_limit"],
-            hedged_qty=round(x["got"], 2), hedge_avg_px=round(avg, 4) if avg else "", pmus_fee=round(x["pfee"], 4),
-            unhedged_qty=round(max(0.0, x["left"]), 2), locked_pnl=round(locked, 2),
-            status=("retry " if x.get("retry") else "") + status,
-            event_time=o.get("event_time", "")))
         print(f"{now_iso(now)} [{self.mode}] fill {f['qty']:g} {o['ticker']} {f['raw_side']} @ {f['px']} -> {status} "
-              f"{x['got']:g} @ {avg}, locked ${locked:+.2f}")
+              f"{x['got']:g} @ {row['hedge_avg_px'] or None}, locked ${row['locked_pnl']:+.2f}")
 
     # ------------------------------------------------------------------ reconciliation (live only)
     def reconcile(self):
@@ -1179,6 +1261,35 @@ class Runner:
         if t - self.last["status"] >= STATUS_S:
             self.last["status"] = t
             self.write_status()
+
+
+def fill_row(x, now, status, mode):
+    """The live_fills.csv row of one fill being hedged (an entry of Runner.pending)."""
+    o, f = x["o"], x["fill"]
+    avg = x["spend"] / x["got"] if x["got"] else None
+    locked = (1 - f["px"] - avg) * x["got"] - x["pfee"] - f["fee"] * (x["got"] / f["qty"]) if x["got"] else -f["fee"]
+    return dict(
+        mode=mode, hedge_key=o["key"], kalshi_order_id=f["order_id"], fill_id=f["fill_id"], fill_ts=f["ts"],
+        seen_ts=now_iso(x["seen"]), hedged_ts=now_iso(now), seconds_to_hedge=round(now - x["first"], 2),
+        ticker=o["ticker"], raw_side=f["raw_side"], fill_px=f["px"], fill_qty=f["qty"], kalshi_fee=f["fee"],
+        hedge_market=o["hedge_slug"], hedge_side=o["hedge_raw"], hedge_limit=o["hedge_limit"],
+        hedged_qty=round(x["got"], 2), hedge_avg_px=round(avg, 4) if avg else "", pmus_fee=round(x["pfee"], 4),
+        unhedged_qty=round(max(0.0, x["left"]), 2), locked_pnl=round(locked, 2),
+        status=("retry " if x.get("retry") else "") + status, event_time=o.get("event_time", ""))
+
+
+def drop_first_tries(st, now):
+    """A state whose list of fills being hedged is about to be dropped (--reset, or another mode): log each one as it
+    stands, so what it cost still counts."""
+    if not st.get("pending"):
+        return st
+    # a fill in retry is in the log already; only what its retry hedged since is new
+    new = [live_results.as_text(fill_row(x, now, "PARTIAL" if x["got"] else "UNHEDGED", st["mode"]), FILL_FIELDS)
+           for x in st["pending"] if x["got"] or not x.get("retry")]
+    fills = dict(st.get("fills", {}))
+    if st["mode"] in fills:
+        fills[st["mode"]] = fills[st["mode"]] + new
+    return dict(st, pending=[], fills=fills, unlogged=st.get("unlogged", []) + new)
 
 
 def kalshi_settlement(ticker):
@@ -1256,11 +1367,16 @@ def main():
     if a.reset:
         try:
             old = json.loads(state.read_text())
-        except (OSError, ValueError):  # none, or damaged: a reset must still work
+        except (OSError, ValueError) as e:  # none, or damaged: a reset must still work
             old = {}
+            print(f"WARNING: live_state.json can't be read ({e}). The bot will take its results from live_fills.csv alone: "
+                  "check that every fill on Kalshi and Polymarket US is in it before you restart")
+        # kept: the fills (a reset must not lose a loss), and postponed games that already stopped the bot
+        old = drop_first_tries(old, time.time())
+        keep = {k: old[k] for k in ("off_killed", "fills", "unlogged") if old.get(k)}
         state.unlink(missing_ok=True)
-        if old.get("off_killed"):  # a postponed game we still hold must not stop the bot again straight after a reset
-            state.write_text(json.dumps({"off_killed": old["off_killed"]}) + "\n")
+        if keep:
+            write_whole(state, json.dumps(keep) + "\n")
         print("kill cleared; restart the service to resume")
         return
     rules = trader.load_rules()

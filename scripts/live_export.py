@@ -173,7 +173,9 @@ def main():
         sys.exit("no live_status.json in --hedger")
     st = json.loads(raw)
     rows = live_rows(read_hedger("live_orders.csv", a.hedger))
-    fills = fill_table(live_rows(read_hedger("live_fills.csv", a.hedger)))
+    if st.get("results_error"):  # better an old dashboard than one that hides a loss
+        sys.exit(f"not exported, the bot says its results can't be trusted: {st['results_error']}")
+    fills = fill_table([r for r in live_results.parse(read_hedger("live_fills.csv", a.hedger)) if r["mode"] == "live"])
     orders = order_table(rows, fills, st["at"])
     resting = [o for o in orders if o["state"].startswith("Resting")]
     rules = json.loads((ROOT / "config" / "trading_rules.json").read_text())

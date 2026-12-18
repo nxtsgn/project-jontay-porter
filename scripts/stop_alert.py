@@ -47,8 +47,8 @@ def problem(s, now=None):
                 f"It is running in **{s.get('mode')}** mode, so it sends no real orders. One of its live checks is closed: {s.get('gate')}")
     if s.get("results_error") and not quiet:
         return ("results", "The bot can't read its own results",
-                f"**Why:** {s['results_error']}\n\nWithout them it can't check the loss limits, so it places nothing new until "
-                "`live_fills.csv` on the server is repaired. Positions it already has stay open.")
+                f"**Why:** {s['results_error']}\n\nIts loss limits can't be trusted until that is sorted out, so it places nothing new. It starts again by itself once "
+                "`live_fills.csv` on the server matches the bot's own copy again (ask Claude to repair it; a reset doesn't). Positions it already has stay open.")
     r = s.get("real") or {}  # not the note: another reason to wait (a stalled collector) replaces it while the stop still holds
     if r.get("daily_loss_stop") and -r.get("today", 0) >= r["daily_loss_stop"] and not quiet:
         return (f"daily {_t(s['at']).astimezone(ARIZONA).date()}", "The bot has paused for the day",
