@@ -569,6 +569,8 @@ class Runner:
         # real results: bet size, daily loss stop and total loss stop (see results())
         self.peak, self.settled, self.settle_tried = st.get("peak"), dict(st.get("settled", {})), {}
         self.size, self.limits, self.loss_stop, self.real = 1.0, self.rules, "", {}
+        self.fills_logged = st.get("fills_logged", 0) if st.get("mode") == mode else 0  # the log can't hold fewer than it did
+        self.results_error = None
 
     # ------------------------------------------------------------------ rules
     def ph(self, k, d=None):
@@ -710,7 +712,7 @@ class Runner:
         unhedged = sum(x["left"] for x in self.pending)
         (self.dir / "live_status.json").write_text(json.dumps(dict(
             at=now_iso(self.clock()), mode=self.mode, killed=self.killed, resting=len(self.resting),
-            unhedged_contracts=round(unhedged, 2), note=self.note, real=self.real, open_hedges=self.count_open(),
+            unhedged_contracts=round(unhedged, 2), note=self.note, results_error=self.results_error, real=self.real, open_hedges=self.count_open(),
             fill_feed=bool(self.feed and self.feed.up),
             gate=trader.live_allowed(self.rules) if self.mode != "live" else True), indent=1) + "\n")
 
@@ -737,7 +739,7 @@ class Runner:
     def save(self):
         self.state_file.write_text(json.dumps(dict(
             mode=self.mode, killed=self.killed, lost_until=self.lost_until, peak=self.peak, settled=self.settled, pending=self.pending, orders={**self.gone, **self.resting},
-            off_killed=sorted(self.off_killed), seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
+            off_killed=sorted(self.off_killed), fills_logged=self.fills_logged, seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
             book={f"{v}|{m}": q for (v, m), q in self.book.items()}), indent=1) + "\n")
 
     def drop(self, oid):
@@ -809,9 +811,15 @@ class Runner:
                     if yes is not None:
                         self.settled[x["ticker"]] = yes
             total, today = live_results.totals(fills, now, self.settled)
+            if len(fills) < self.fills_logged:
+                raise ValueError(f"live_fills.csv has {len(fills)} fills, it had {self.fills_logged}")
         except Exception as e:  # noqa: BLE001
-            self.loss_stop = f"can't work out real results: {e!r}"
+            self.results_error = self.loss_stop = f"can't work out real results: {e!r}"
             return
+        self.results_error = None
+        if len(fills) > self.fills_logged:
+            self.fills_logged = len(fills)
+            self.save()
         b = self.rules["bankroll"]
         equity = b["kalshi_start"] + b["polymarket_us_start"] + total
         peak = max(equity, self.peak if self.peak is not None else equity)

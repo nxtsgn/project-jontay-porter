@@ -45,6 +45,10 @@ def problem(s, now=None):
     if s.get("mode") != "live":
         return (f"mode {s.get('mode')}", "The bot is not trading live",
                 f"It is running in **{s.get('mode')}** mode, so it sends no real orders. One of its live checks is closed: {s.get('gate')}")
+    if s.get("results_error") and not quiet:
+        return ("results", "The bot can't read its own results",
+                f"**Why:** {s['results_error']}\n\nWithout them it can't check the loss limits, so it places nothing new until "
+                "`live_fills.csv` on the server is repaired. Positions it already has stay open.")
     r = s.get("real") or {}  # not the note: another reason to wait (a stalled collector) replaces it while the stop still holds
     if r.get("daily_loss_stop") and -r.get("today", 0) >= r["daily_loss_stop"] and not quiet:
         return (f"daily {_t(s['at']).astimezone(ARIZONA).date()}", "The bot has paused for the day",

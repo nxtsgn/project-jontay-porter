@@ -1,6 +1,9 @@
 """Real results of the live bot, from its own log (live_fills.csv). The live runner sizes bets and stops on these; the
 dashboard shows them. Conservative: a loss counts at once, a locked profit only once its game is over, and a contract
-left unhedged counts as a total loss until Kalshi settles the market."""
+left unhedged counts as a total loss until Kalshi settles the market.
+
+Anything in a row that can't be right raises: a damaged number must never read as 0, which would hide a loss from the stops.
+The live runner then places nothing new (Runner.results)."""
 import csv
 import math
 from datetime import datetime, timedelta, timezone
@@ -10,11 +13,24 @@ SETTLE_AFTER = timedelta(hours=4)  # same as trader.SETTLE_AFTER
 ARIZONA = timezone(timedelta(hours=-7))  # the loss stop's day is the owner's day (no daylight saving)
 
 
-def _f(x):
+MODES = {"live", "dry_run", "kalshi-demo"}
+
+
+def _n(r, k, lo=None, hi=None):
+    """One number from a row, or ValueError: missing, not a number, nan/inf, or outside lo..hi."""
     try:
-        return float(x)
-    except (TypeError, ValueError):
-        return 0.0
+        v = float(r[k])
+    except (KeyError, TypeError, ValueError):
+        v = math.nan
+    if not math.isfinite(v) or (lo is not None and v < lo) or (hi is not None and v > hi):
+        raise ValueError(f"fill {r.get('fill_id')}: {k} is {r.get(k)!r}")
+    return v
+
+
+def _hedge(r):
+    """(contracts hedged, price, fee) of one row. Price and fee are blank only when nothing was hedged."""
+    got = _n(r, "hedged_qty", 0)
+    return (got, _n(r, "hedge_avg_px", 0, 1), _n(r, "pmus_fee")) if got else (0.0, 0.0, 0.0)
 
 
 def _t(s):
@@ -30,10 +46,15 @@ def per_fill(rows):
     out = []
     for fid, g in groups.items():
         a = g[0]
-        qty, px, fee = _f(a["fill_qty"]), _f(a["fill_px"]), _f(a["kalshi_fee"])
-        hedged = min(qty, sum(_f(r["hedged_qty"]) for r in g))
-        spend = sum(_f(r["hedged_qty"]) * _f(r["hedge_avg_px"]) for r in g)
-        pfee = sum(_f(r["pmus_fee"]) for r in g)
+        if not fid or not a["ticker"] or a["raw_side"] not in ("yes", "no"):
+            raise ValueError(f"fill {fid!r}: market {a['ticker']!r}, side {a['raw_side']!r}")
+        qty, px, fee = _n(a, "fill_qty", 1e-9), _n(a, "fill_px", 0, 1), _n(a, "kalshi_fee")
+        if any((_n(r, "fill_qty"), _n(r, "fill_px")) != (qty, px) for r in g):
+            raise ValueError(f"fill {fid}: its rows disagree")
+        legs = [_hedge(r) for r in g]
+        hedged = min(qty, sum(n for n, _, _ in legs))
+        spend = sum(n * p for n, p, _ in legs)
+        pfee = sum(c for _, _, c in legs)
         left = round(qty - hedged, 4)
         left = left if left >= 0.01 else 0.0
         out.append(dict(first=a, rows=g, fill_id=fid, ticker=a["ticker"], side=a["raw_side"], qty=qty, px=px, hedged=hedged,
@@ -47,7 +68,11 @@ def read(path, mode="live"):
     if not p.exists():
         return []
     with p.open(newline="") as fh:
-        return per_fill([r for r in csv.DictReader(fh) if r.get("mode") == mode])
+        rows = list(csv.DictReader(fh, strict=True))
+    for r in rows:  # a row with a damaged mode would otherwise just drop out
+        if r.get("mode") not in MODES or None in r:
+            raise ValueError(f"unreadable row in {p.name}: {str(list(r.values()))[:120]}")
+    return per_fill([r for r in rows if r["mode"] == mode])
 
 
 def game_over(x, now):

@@ -61,6 +61,11 @@ class Problem(unittest.TestCase):
         self.assertIn("No news", sa.problem(old, NOW)[1])
         self.assertIsNone(sa.problem(old))  # the server asking about itself
 
+    def test_unreadable_results(self):
+        bad = dict(OK, results_error="can't work out real results: ValueError('x')", real=dict(today=-9, daily_loss_stop=5.0))
+        self.assertIn("can't read its own results", sa.problem(bad, NOW)[1])
+        self.assertIsNone(sa.problem(dict(OK, results_error=None), NOW))
+
     def test_server_dies_after_a_stop(self):
         was, dead = sa.problem(KILL, NOW), sa.problem(dict(KILL, at="2026-12-18T10:00:00Z"), NOW)
         self.assertEqual(dead[1], "The bot has stopped")

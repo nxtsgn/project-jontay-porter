@@ -584,6 +584,66 @@ class RealResults(Base):
         self.assertEqual(self.k.orders, {})
 
 
+class DamagedLog(Base):
+    """A damaged fill log must stop new orders, never read as a smaller loss."""
+
+    log_fill = RealResults.log_fill
+
+    def setUp(self):
+        super().setUp()
+        self.log_fill(hedged=0, avg="", left=20, qty=20, px=0.3, hours_to_game=5)  # $6 lost: over the $5 daily stop
+        self.r.sync()
+        self.assertIn("daily loss stop: $6.00", self.r.note)
+        self.path = Path(self.tmp.name) / "live_fills.csv"
+        self.good = self.path.read_text()
+
+    def blocked(self, why="can't work out real results"):
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.assertIn(why, self.r.blocked())
+
+    def test_any_damaged_value(self):
+        row = dict(zip(self.good.splitlines()[0].split(","), self.good.splitlines()[1].split(",")))
+        for k, junk in (("fill_px", ("abc", "", "nan", "-0.3", "30")), ("fill_qty", ("", "0", "inf", "-20", "2O")),
+                        ("kalshi_fee", ("", "x")), ("hedged_qty", ("", "x", "-1", "nan")), ("raw_side", ("", "y")), ("ticker", ("",)),
+                        ("fill_ts", ("", "yesterday")), ("fill_id", ("",)), ("mode", ("", "liv", "LIVE"))):
+            for v in junk:
+                self.path.write_text(self.good.splitlines()[0] + "\n" + ",".join(dict(row, **{k: v}).values()) + "\n")
+                with self.subTest(field=k, value=v):
+                    self.blocked()
+                    self.r.write_status()
+                    self.assertTrue(json.loads((Path(self.tmp.name) / "live_status.json").read_text())["results_error"])
+
+    def test_hedge_price_or_fee_missing_on_a_hedged_fill(self):
+        for kw in (dict(avg=""), dict(avg="nan"), dict(avg=5.5)):
+            self.path.write_text(self.good)
+            self.log_fill(fid="b", **kw)
+            self.blocked()
+
+    def test_missing_shortened_or_emptied_file(self):
+        self.log_fill(fid="b", hours_to_game=5)
+        self.r.sync()
+        both = self.path.read_text().splitlines(keepends=True)
+        for text in (None, "", both[0], both[0] + both[2], both[0] + both[1] + both[2][:30]):
+            self.path.unlink(missing_ok=True) if text is None else self.path.write_text(text)
+            for restart in (False, True):
+                with self.subTest(text=text and text[-40:], restart=restart):
+                    if restart:
+                        self.r = self.make()
+                    self.blocked()
+
+    def test_repaired_file_is_read_again(self):
+        self.path.write_text("junk")
+        self.blocked()
+        self.path.write_text(self.good)
+        self.blocked("daily loss stop: $6.00")
+        self.assertIsNone(self.r.results_error)
+
+    def test_rows_of_one_fill_must_agree(self):
+        self.log_fill(hedged=0, avg="", left=20, qty=20, px=0.01, hours_to_game=5)
+        self.blocked()
+
+
 def plans_for(markets, count=10):
     """The trader's files for [(kalshi ticker, hedge slug)], best first."""
     run, latest, plans = plan_rows(n=len(markets), count=count)

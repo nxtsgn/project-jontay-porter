@@ -57,6 +57,8 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   **4 prop hedges open** (2 until Dec 8), **$5 per leg**.
 
 ## Stop rules
+- **If the bot can't read its own results** (a damaged, missing or shortened fill log), it can't check the limits below, so it
+  cancels its waiting orders and places nothing new until the log is repaired.
 - **Lose $5 in a day:** no new trades until the next day (Arizona time).
 - **Down $15 from the highest balance so far (15% of $100, scaled with the balance):** cancel every open order, stop
   completely, and wait for a person to reset it (see [below](#changing-or-restarting-the-live-bot)). Both loss limits use the live bot's real results, not the paper test.
@@ -76,14 +78,13 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   - a hedge fills at a worse price than its limit, which should be impossible.
 
 ## Stop alerts
-GitHub emails you when the bot stops itself, pauses for the day after losing $5, or isn't in live mode (within about 10 minutes),
+GitHub emails you when the bot stops itself, pauses for the day after losing $5, can't read its own results, or isn't in live mode (within about 10 minutes),
 and when its status goes quiet for 30 minutes, because the bot or its server is down (within about an hour or two). You get one
 email per problem, and one when the problem is over. They come from an issue in the private `jontay-live-logs` repo. If
 GitHub itself is down, they can be late.
 
-**Not covered:** a bot that is running but can't trade, because the price collector has stalled, or it can't read its positions or
-results. It places nothing new then, but orders already waiting can still fill (they expire within 15 minutes) and open
-positions stay open. The dashboard shows a stalled collector, but not unreadable positions or results.
+**Not covered:** a bot that is running but can't trade, because the price collector has stalled, or it can't read its positions. It places nothing new then, but orders already waiting can still fill (they expire within 15 minutes) and open
+positions stay open. The dashboard shows a stalled collector, but not unreadable positions.
 
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.
