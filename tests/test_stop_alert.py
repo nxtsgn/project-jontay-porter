@@ -23,7 +23,10 @@ class Github:
             self.issues[n] = dict(body, number=n, state="open")
             self.emails.append(body["title"])
         elif method == "PATCH":
+            was = self.issues[int(parts[1])]["state"]
             self.issues[int(parts[1])].update(body)
+            if body.get("state", was) != was:  # GitHub emails about a close too
+                self.emails.append(self.issues[int(parts[1])]["title"])
         else:
             self.emails.append(body["body"])
 
@@ -45,14 +48,28 @@ class Problem(unittest.TestCase):
         self.assertIn("**4**", text)
 
     def test_paused_not_live_quiet(self):
-        self.assertIn("paused", sa.problem(dict(OK, note="daily loss stop: $5.10 lost today"), NOW)[1])
+        lost = dict(OK, real=dict(today=-5.1, daily_loss_stop=5.0))
+        for note in ("daily loss stop: $5.10 lost today", "no trader run found", ""):  # a stalled collector replaces the note
+            key, title, text = sa.problem(dict(lost, note=note), NOW)
+            self.assertEqual((key, title), ("daily 2026-12-18", "The bot has paused for the day"))
+        self.assertIn("$5.10", text)
+        self.assertIsNone(sa.problem(dict(OK, real=dict(today=-4.99, daily_loss_stop=5.0)), NOW))
+        self.assertIsNone(sa.problem(dict(OK, real=dict(today=5.5, daily_loss_stop=5.0)), NOW))
+        self.assertIsNone(sa.problem(dict(OK, real={}), NOW))
         self.assertIn("not trading live", sa.problem(dict(OK, mode="dry_run", gate="x"), NOW)[1])
         old = dict(OK, at="2026-12-18T19:59:00Z")
         self.assertIn("No news", sa.problem(old, NOW)[1])
         self.assertIsNone(sa.problem(old))  # the server asking about itself
 
-    def test_a_stop_outranks_silence(self):
-        self.assertEqual(sa.problem(dict(KILL, at="2026-12-18T10:00:00Z"), NOW)[1], "The bot has stopped")
+    def test_server_dies_after_a_stop(self):
+        was, dead = sa.problem(KILL, NOW), sa.problem(dict(KILL, at="2026-12-18T10:00:00Z"), NOW)
+        self.assertEqual(dead[1], "The bot has stopped")
+        self.assertNotEqual(dead[0], was[0])  # worth a second email: nothing is hedging any more
+        self.assertIn("stopped updating", dead[2])
+
+    def test_orders_that_could_not_be_cancelled_are_named(self):
+        self.assertIn("no orders waiting", sa.problem(dict(KILL, resting=0), NOW)[2])
+        self.assertIn("still shows 2", sa.problem(dict(KILL, resting=2), NOW)[2])
 
 
 class Emails(unittest.TestCase):

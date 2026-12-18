@@ -32,20 +32,24 @@ def problem(s, now=None):
     now=None skips the quiet check (the server asking about its own fresh status)."""
     if s.get("test"):
         return f"test {s['test']}", "Test: this is what a stop alert looks like", "Nothing is wrong. This checks that the email arrives."
-    k = s.get("killed")
+    k, quiet = s.get("killed"), now is not None and now - _t(s["at"]) > timedelta(minutes=QUIET_MIN)
     if k:
-        return (f"killed {k['at']} {k['reason']}", "The bot has stopped",
+        n = s.get("resting")
+        orders = "It has no orders waiting" if n == 0 else f"**It still shows {n} order(s) waiting: cancel them on Kalshi**"
+        return (f"killed {k['at']} {k['reason']}" + (" quiet" if quiet else ""), "The bot has stopped",
                 f"**Why:** {k['reason']}\n\n**When:** {az(k['at'])}\n\n"
-                f"It cancelled its waiting orders and places nothing new until you reset it. "
-                f"Contracts without a hedge right now: **{s.get('unhedged_contracts', 'unknown')}** (it keeps trying to hedge them).\n\n"
+                f"{orders}, and it places nothing new until you reset it. "
+                f"Contracts without a hedge: **{s.get('unhedged_contracts', 'unknown')}**.\n\n"
+                + (f"**Its status also stopped updating** ({az(s['at'])}), so it may no longer be hedging those.\n\n" if quiet else "") +
                 f"**Before a reset:** check Kalshi and Polymarket US for a position without its hedge. [Steps]({DOC})")
     if s.get("mode") != "live":
         return (f"mode {s.get('mode')}", "The bot is not trading live",
                 f"It is running in **{s.get('mode')}** mode, so it sends no real orders. One of its live checks is closed: {s.get('gate')}")
-    if str(s.get("note", "")).startswith("daily loss stop"):
+    r = s.get("real") or {}  # not the note: another reason to wait (a stalled collector) replaces it while the stop still holds
+    if r.get("daily_loss_stop") and -r.get("today", 0) >= r["daily_loss_stop"] and not quiet:
         return (f"daily {_t(s['at']).astimezone(ARIZONA).date()}", "The bot has paused for the day",
-                f"**Why:** {s['note']}\n\nIt starts again by itself tomorrow (Arizona time). Nothing to do.")
-    if now is not None and now - _t(s["at"]) > timedelta(minutes=QUIET_MIN):
+                f"**Why:** it lost ${-r['today']:.2f} today (limit ${r['daily_loss_stop']:.2f}).\n\nIt starts again by itself tomorrow (Arizona time). Nothing to do.")
+    if quiet:
         return (f"quiet {s['at']}", "No news from the bot",
                 f"Its last status is from **{az(s['at'])}**. The bot, its server or the copy to GitHub is down, so it may or may not "
                 "still be trading. Its waiting orders expire by themselves within 15 minutes.")
@@ -57,8 +61,8 @@ def act(p, issues, api, owner):
     mine = [i for i in issues if MARK in (i.get("body") or "")]
     if not p:
         for i in mine:
-            api("POST", f"/issues/{i['number']}/comments", {"body": "The bot is running normally again."})
-            api("PATCH", f"/issues/{i['number']}", {"state": "closed"})
+            # one call, so one email: a comment and a close would be two
+            api("PATCH", f"/issues/{i['number']}", {"state": "closed", "title": f"Over, running normally again: {i['title']}"})
         return
     key, title, text = p
     body = f"{text}\n\n{MARK}{json.dumps(key)} -->"

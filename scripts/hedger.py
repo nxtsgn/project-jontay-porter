@@ -44,7 +44,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from find_arbs import fee, kalshi_maker_fee  # noqa: E402
 from maker_sim import DEFAULT_DELAY_S, KALSHI, ORDER_LIFETIME_S, epoch, get, hedge_levels  # noqa: E402
 from gap_scanner import GapScanner  # noqa: E402
-import stop_alert  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SYNC_S, POLL_S, PUSH_S, UPDATE_S = 20, 5, 600, 1800  # sync: a new run's orders are known ~20 s sooner
@@ -321,8 +320,11 @@ def push_private(data_dir, repo=None):
         if (Path(data_dir) / name).exists():
             shutil.copyfile(Path(data_dir) / name, repo / name)
     for src, dst in ALERT_FILES.items():
-        (repo / dst).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / src, repo / dst)
+        try:
+            (repo / dst).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / src, repo / dst)
+        except OSError as e:  # the dashboard's log copy goes on without it
+            print(f"WARN alert file {src}: {e}", file=sys.stderr)
     git("add", "-A", cwd=repo)
     first = git("rev-parse", "-q", "--verify", "HEAD", cwd=repo).returncode != 0
     if not first and git("diff", "--cached", "--quiet", cwd=repo).returncode == 0 and \
@@ -339,6 +341,7 @@ def push_private(data_dir, repo=None):
 def push_alert(repo):
     """Push the `alert` branch when the bot stops, changes its reason or recovers: that starts the email (stop_alert.py). Not on
     every copy, which would use up GitHub's free minutes. What was last sent is kept in .git, so a restart doesn't repeat it."""
+    import stop_alert  # here, so a mistake in it can't keep the hedger or the live bot from starting
     sent = repo / ".git" / "alert-sent"
     p = stop_alert.problem(json.loads((repo / "live_status.json").read_text()))
     key = p[0] if p else "ok"

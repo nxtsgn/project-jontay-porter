@@ -81,6 +81,9 @@ and when its status goes quiet for 30 minutes, because the bot or its server is 
 email per problem, and one when it's running normally again. They come from an issue in the private `jontay-live-logs` repo. If
 GitHub itself is down, they can be late.
 
+**Not covered:** a bot that is running but has nothing to trade on, because the price collector has stalled, it can't read its
+positions or results, or no trade is good enough. It places nothing then, so no money is at risk. The dashboard shows it.
+
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.
 - **Sports:** NBA, NFL, NHL (added Dec 8), soccer spreads and totals only (added Dec 8: Premier League, Champions League, Europa League, Conference League, La Liga, Bundesliga, Serie A, EFL Championship; 90 minutes plus stoppage time on both venues; 3-way moneylines not traded), college football (P4 + Notre Dame), men's and women's college basketball (your conference list).
