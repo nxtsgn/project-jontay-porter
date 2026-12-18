@@ -84,8 +84,8 @@ and when the bot goes quiet for 30 minutes (within about 45 minutes). You get on
 email per problem, and one when the problem is over. They come from an issue in the private `jontay-live-logs` repo. If
 GitHub itself is down, they can be late.
 
-**If the whole server goes down**, it can't send that alert itself. An hourly GitHub check is meant to, but GitHub's timer is
-unreliable, so don't count on it.
+**If the whole server goes down**, or the practice hedger on it (the program that sends all these alerts), no alert goes out. An hourly GitHub
+check is meant to catch that, but GitHub's timer is unreliable, so don't count on it.
 
 **Also not covered:** a bot that is running but can't trade, because the price collector has stalled, or it can't read its positions. It places nothing new then, but orders already waiting can still fill (they expire within 15 minutes) and open
 positions stay open. The dashboard shows a stalled collector, but not unreadable positions.

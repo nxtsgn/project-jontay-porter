@@ -316,6 +316,7 @@ def push_private(data_dir, repo=None):
     repo = Path(repo or PRIVATE_REPO)
     if not (repo / ".git").exists():
         return
+    clear_stale_locks(repo)
     for name in SHARED_PRIVATELY:
         if (Path(data_dir) / name).exists():
             shutil.copyfile(Path(data_dir) / name, repo / name)
@@ -345,7 +346,8 @@ def push_alert(repo):
     import stop_alert  # here, so a mistake in it can't keep the hedger or the live bot from starting
     sent = repo / ".git" / "alert-sent"
     # with the time: a live bot that went quiet is reported from here, as GitHub's hourly check often doesn't run
-    p = stop_alert.problem(json.loads((repo / "live_status.json").read_text()), datetime.now(timezone.utc))
+    # From the commit, which is what GitHub will see: the file can be newer if git couldn't add it (a leftover lock)
+    p = stop_alert.problem(json.loads(git("show", "HEAD:live_status.json", cwd=repo).stdout), datetime.now(timezone.utc))
     key = p[0] if p else "ok"
     if key == (sent.read_text() if sent.exists() else "ok"):
         return

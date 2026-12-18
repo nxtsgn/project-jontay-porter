@@ -1,5 +1,6 @@
 """Live runner state machine against a fake exchange: no network, no keys, nothing sent anywhere."""
 import json
+import os
 import sys
 import tempfile
 import time
@@ -1327,8 +1328,10 @@ class Private(unittest.TestCase):
             hedger.git("remote", "add", "origin", str(remote), cwd=repo)
             show = lambda ref: hedger.git("show", f"{ref}:live_status.json", cwd=remote).stdout  # noqa: E731
 
+            start = int(time.time())
+
             def copy(n, killed=None):
-                text = json.dumps(dict(at=lr.now_iso(time.time() + n - 10), mode="live", killed=killed, note=""))
+                text = json.dumps(dict(at=lr.now_iso(start + n - 10), mode="live", killed=killed, note=""))
                 (d / "live_status.json").write_text(text)
                 hedger.push_private(d, repo)
                 return text
@@ -1378,6 +1381,14 @@ class Private(unittest.TestCase):
             copy(9.5)
             self.assertNotEqual(head(), seen[2])
             self.assertEqual((repo / ".git" / "alert-sent").read_text(), "ok")
+            # a leftover git lock: a stop isn't marked as sent before it is, and an old lock is removed
+            lock = repo / ".git" / "index.lock"
+            lock.write_text("")
+            copy(9.6, k)
+            self.assertEqual((repo / ".git" / "alert-sent").read_text(), "ok")
+            os.utime(lock, (1, 1))
+            stopped = copy(9.7, k)
+            self.assertEqual(show("alert"), stopped)
 
 
 if __name__ == "__main__":
