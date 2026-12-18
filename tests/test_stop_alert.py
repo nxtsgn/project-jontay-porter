@@ -88,7 +88,7 @@ class Emails(unittest.TestCase):
         for _ in range(3):
             self.run_with(KILL)
         self.assertEqual(self.gh.emails, ["The bot has stopped"])
-        self.assertEqual(self.gh.open()[0]["assignees"], ["me"])
+        self.assertTrue(self.gh.open()[0]["body"].startswith("@me "))
         for _ in range(3):
             self.run_with(OK)
         self.assertEqual(len(self.gh.emails), 2)

@@ -71,7 +71,8 @@ def act(p, issues, api, owner):
     key, title, text = p
     body = f"{text}\n\n{MARK}{json.dumps(key)} -->"
     if not mine:
-        api("POST", "/issues", {"title": title, "body": body, "assignees": [owner]})
+        # a mention, not an assignment: the email for an assignment says only "Assigned", without the text
+        api("POST", "/issues", {"title": title, "body": f"@{owner} {body}"})
     elif f"{MARK}{json.dumps(key)} -->" not in mine[0]["body"]:
         api("PATCH", f"/issues/{mine[0]['number']}", {"title": title, "body": body})
         api("POST", f"/issues/{mine[0]['number']}/comments", {"body": f"**{title}**\n\n{text}"})
