@@ -345,7 +345,7 @@ def push_alert(repo):
     every copy, which would use up GitHub's free minutes. What was last sent is kept in .git, so a restart doesn't repeat it."""
     import stop_alert  # here, so a mistake in it can't keep the hedger or the live bot from starting
     sent = repo / ".git" / "alert-sent"
-    # with the time: a live bot that went quiet is reported from here, as GitHub's hourly check often doesn't run
+    # with the time: a live bot that went quiet is reported from here; the hourly check from outside is for when this program is down too
     # From the commit, which is what GitHub will see: the file can be newer if git couldn't add it (a leftover lock)
     p = stop_alert.problem(json.loads(git("show", "HEAD:live_status.json", cwd=repo).stdout), datetime.now(timezone.utc))
     key = p[0] if p else "ok"

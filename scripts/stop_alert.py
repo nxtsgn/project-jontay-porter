@@ -1,12 +1,12 @@
 """Email the owner when the live bot stops. Runs as a GitHub Action in the PRIVATE live-logs repo (deploy/live-logs/alerts.yml);
 hedger.push_private copies this file and the workflow there next to live_status.json.
 
-GitHub emails an issue's assignee, so no mail password or key is needed: the Action's own built-in token opens the issue. One
+GitHub emails whoever an issue mentions, so no mail password or key is needed: the Action's own built-in token opens the issue. One
 issue per problem: nothing new while the same problem is open, a comment if the reason changes, and it closes itself once the
 bot is fine again.
 
-Two triggers: the server pushes the `alert` branch when the bot's state changes (see hedger.py), and an hourly run on `main`
-notices when the status file has gone quiet, which is the only way to hear about a dead server."""
+Two triggers: the server pushes the `alert` branch when the bot's state changes (see hedger.py), and an hourly run on `main`, started
+by cron-job.org, notices when the status file has gone quiet, which is the only way to hear about a dead server."""
 import json
 import os
 import sys

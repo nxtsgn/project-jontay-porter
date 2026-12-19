@@ -3,8 +3,9 @@ name: stop-alerts
 on:
   push:
     branches: [alert]        # the server pushes this branch only when the bot stops or recovers
+  workflow_dispatch:         # cron-job.org, hourly: is the status file still being updated?
   schedule:
-    - cron: "23 * * * *"     # is the status file still being updated?
+    - cron: "23 */6 * * *"   # backup only: GitHub's own timer runs hours late or not at all
 permissions:
   contents: read
   issues: write
