@@ -64,8 +64,8 @@ def clean(rows):
     return [r for r in rows if not mixed_game(r)]
 
 
-# Not filtered: trader_ledger.csv records practice trades the trader actually took (two of them on the mixed game,
-# both losses); dropping them would hide losses, and the trader rewrites that file from what it reads.
+# Not filtered: trader_ledger.csv records practice trades the trader actually took (7 on mixed games: two SF losses,
+# five soccer wins, about -$16 net); dropping them would hide losses, and the trader rewrites that file from what it reads.
 KEEP_MIXED = {"trader_ledger.csv"}
 
 
