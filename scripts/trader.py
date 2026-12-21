@@ -162,7 +162,7 @@ def _write(path, fields, rows, mode="a"):
         with path.open() as fh:
             header = next(csv.reader(fh), [])
         if header != fields:  # columns were added: rewrite the old rows under the new header (missing values stay blank)
-            rows = _read(path) + list(rows)
+            rows = paper_store.read_rows(path, keep_mixed=True) + list(rows)
             mode = "w"
     new = mode == "w" or not path.exists()
     with path.open(mode, newline="") as fh:

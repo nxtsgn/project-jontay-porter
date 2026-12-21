@@ -67,6 +67,18 @@ class Words(unittest.TestCase):
             if want == "off":
                 self.assertIn("may not be the same game", why)
 
+    def test_start_time_odd_shapes(self):
+        def get(url):
+            return {"milestones": get.k} if "milestones" in url else {"event": ev("NS", "2026-01-09T01:00:00Z")}
+        get.k = ms("scheduled") + ms("scheduled", "2026-01-09T04:00:00Z")  # one of two milestones is another game
+        self.assertEqual(lg.read(G, "E", get)[0], "off")
+        get.k = ms("scheduled", "2026-01-09Tnonsense-time")  # 19+ chars but unparseable: not "on"
+        self.assertNotEqual(lg.read(G, "E", get)[0], "pre")
+
+    def test_watch_key(self):
+        self.assertEqual(lg.watch_key("KXNCAAWBGAME-26DEC19IDSTSF-SF", "aec-wcbb-sf-ballst-2026-12-19"),
+                         "wcbb-sf-ballst-2026-12-19|KXNCAAWBGAME-26DEC19IDSTSF")
+
     def test_one_venue_down(self):
         def get(url):
             if "milestones" not in url:

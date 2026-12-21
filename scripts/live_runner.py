@@ -734,22 +734,25 @@ class Runner:
         except Exception:  # noqa: BLE001  (fill log unreadable: still check waiting orders and fills being hedged)
             held = {x["o"]["ticker"]: x["o"]["hedge_slug"] for x in self.pending}
         mine = dict(held, **{o["ticker"]: o["hedge_slug"] for o in self.resting.values()})
-        games = {live_games.game_of(s): live_games.kalshi_event(tk) for tk, s in mine.items() if live_games.game_of(s)}
+        # watched per (Polymarket US game, Kalshi event), so an order whose two legs are on different games is caught even
+        # when another order pairs the same Polymarket US game correctly
+        games = {live_games.watch_key(tk, s): live_games.kalshi_event(tk) for tk, s in mine.items() if live_games.game_of(s)}
         self.games.watch({**self.want_games, **games})
         for g in games:
             state, why = self.games.state(g)
             if state == "started":
                 for oid, o in list(self.resting.items()):
-                    if live_games.game_of(o["hedge_slug"]) == g:
+                    if live_games.watch_key(o["ticker"], o["hedge_slug"]) == g:
                         self.cancel_one(oid, f"game has started: {why}")
             if state != "off":
                 continue
             for oid, o in list(self.resting.items()):
-                if live_games.game_of(o["hedge_slug"]) == g:
+                if live_games.watch_key(o["ticker"], o["hedge_slug"]) == g:
                     self.cancel_one(oid, f"game is off: {why}")
-            if g not in self.off_killed and any(live_games.game_of(s) == g for s in held.values()):
-                self.off_killed.add(g)
-                msg = f"a game we hold is off: {g} ({why})"
+            name = g.split("|")[0]  # off_killed holds game names (saved state from before 2026-12-21 does too)
+            if name not in self.off_killed and any(live_games.watch_key(tk, s) == g for tk, s in held.items()):
+                self.off_killed.add(name)
+                msg = f"a game we hold is off: {name} ({why})"
                 if self.killed:  # already stopped for another reason: whoever resets it must see this too
                     self.killed["reason"] += f"; also {msg}"
                     print(f"{now_iso()} {msg}", file=sys.stderr)
@@ -961,8 +964,8 @@ class Runner:
             return
         self.note = ""
         want = {key: s for key, s in ((key, self.sized(w)) for key, w in want.items()) if s}
-        self.want_games = {live_games.game_of(w["hedge_slug"]): live_games.kalshi_event(w["ticker"]) for w in want.values()
-                           if live_games.game_of(w["hedge_slug"])}
+        self.want_games = {live_games.watch_key(w["ticker"], w["hedge_slug"]): live_games.kalshi_event(w["ticker"])
+                           for w in want.values() if live_games.game_of(w["hedge_slug"])}
         self.asked &= set(self.want_games)
         self.guarded(self.check_games)
         if self.killed:
@@ -1013,7 +1016,7 @@ class Runner:
 
     def not_on(self, w):
         """Why this game takes no orders (or "")."""
-        g = live_games.game_of(w["hedge_slug"])
+        g = live_games.watch_key(w["ticker"], w["hedge_slug"])
         state, why = self.games.state(g)
         if state == "unknown" and g not in self.asked:  # first time we see this game: the answer takes about a second
             self.asked.add(g)

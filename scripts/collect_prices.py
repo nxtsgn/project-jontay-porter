@@ -208,9 +208,6 @@ class Game:
 # Every game seen is recorded here per venue, and game_guard() drops any key that is more than one game on a venue,
 # or (college) whose opponent differs between the venues.
 GAMES_SEEN = {}  # (sport, date, teams) -> {venue: {(game_id, opponent)}}
-STATE_CODES = {"al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "id", "il", "in", "ia", "ks", "ky", "la",
-               "me", "md", "ma", "mi", "mn", "ms", "mo", "mt", "ne", "nv", "nh", "nj", "nm", "ny", "nc", "nd", "oh", "ok",
-               "or", "pa", "ri", "sc", "sd", "tn", "tx", "ut", "vt", "va", "wa", "wv", "wi", "wy"}
 
 
 def note_game(sport, venue, g, game_id):
@@ -220,14 +217,12 @@ def note_game(sport, venue, g, game_id):
 
 def same_opponent(a, b):
     """True when two normalized opponent names are surely the same team. Strict on purpose: 'idaho' is NOT
-    'idaho state'. Allowed: identical, a trailing state code ('st thomas mn'), or an abbreviation of the initials
-    with an optional 'u' for university ('nau' = northern arizona)."""
+    'idaho state', 'miami' is NOT 'miami oh'. Allowed: identical, or an abbreviation of the initials with an optional
+    'u' for university ('nau' = northern arizona). Other spellings go in teams.ALIASES."""
     if a == b:
         return True
     ta, tb = a.split(), b.split()
     short, long_ = sorted((ta, tb), key=len)
-    if len(long_) == len(short) + 1 and long_[:len(short)] == short and long_[-1] in STATE_CODES:
-        return True
     if len(short) == 1 and len(long_) >= 2:
         ini = "".join(t[0] for t in long_ if t != "the")
         return short[0] in (ini, ini + "u")

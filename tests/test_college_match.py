@@ -13,12 +13,13 @@ def row(venue, sport="wcbb", date="2026-12-19", teams="san francisco", mid="x"):
 
 class SameOpponent(unittest.TestCase):
     def test_names(self):
-        for a, b in (("ball state", "ball state"), ("st thomas", "st thomas mn"), ("nau", "northern arizona"),
-                     ("fdu", "fairleigh dickinson")):
-            self.assertTrue(C.same_opponent(a, b), (a, b))
-        for a, b in (("ball state", "idaho state"), ("idaho", "idaho state"), ("miami", "miami ohio"),
-                     ("usc", "usc upstate"), ("st thomas", "st thomas aquinas")):
-            self.assertFalse(C.same_opponent(a, b), (a, b))
+        n = C.T.norm
+        for a, b in (("Ball State", "Ball State"), ("St. Thomas", "St. Thomas (MN)"), ("NAU", "Northern Arizona"),
+                     ("FDU", "Fairleigh Dickinson")):
+            self.assertTrue(C.same_opponent(n(a), n(b)), (a, b))
+        for a, b in (("Ball State", "Idaho State"), ("Idaho", "Idaho St."), ("Miami", "Miami (OH)"), ("Loyola", "Loyola (MD)"),
+                     ("St. Francis", "St. Francis (PA)"), ("USC", "USC Upstate"), ("St. Thomas", "St. Thomas Aquinas")):
+            self.assertFalse(C.same_opponent(n(a), n(b)), (a, b, n(a), n(b)))
 
 
 class Guard(unittest.TestCase):

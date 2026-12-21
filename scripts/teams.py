@@ -40,6 +40,7 @@ ALIASES = {
     "ga tech": "georgia tech", "west va": "west virginia", "wvu": "west virginia", "fla state": "florida state",
     "fsu": "florida state", "gcu": "grand canyon", "grand canyon university": "grand canyon",
     "grand canyon antelopes": "grand canyon", "osu": "ohio state", "unc": "north carolina", "uva": "virginia", "ucf knights": "ucf",
+    "st thomas mn": "st thomas",  # Polymarket US 'St. Thomas (MN)', Kalshi 'St. Thomas' (2026-12-22)
 }
 
 

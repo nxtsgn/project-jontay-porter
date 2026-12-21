@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import find_arbs  # noqa: E402
+import live_games  # noqa: E402
 import live_runner as lr  # noqa: E402
 from live_runner import ApiError, Runner, desired_orders  # noqa: E402
 
@@ -35,8 +36,8 @@ class FakeGames:
     def watch(self, games):
         self.watched = dict(games)
 
-    def state(self, game):
-        return self.states.get(game, ("pre", ""))
+    def state(self, key):  # a watch_key "<game>|<Kalshi event>"; tests may set either it or the bare game
+        return self.states.get(key) or self.states.get(key.split("|")[0], ("pre", ""))
 
 
 def rules():
@@ -1032,6 +1033,17 @@ class GamesOff(Base):
         self.assertIsNone(self.r.killed)
         self.r.sync()
         self.assertEqual(self.k.n, 1)
+
+    def test_each_pairing_is_checked_on_its_own(self):
+        # the order's own Kalshi event is what gets compared, not whichever event another order paired with the game
+        self.r.sync()
+        (oid, o), = self.r.resting.items()
+        key = live_games.watch_key(o["ticker"], o["hedge_slug"])
+        self.assertIn(key, self.g.watched)
+        self.g.states[key] = ("off", "start times differ: may not be the same game")
+        self.g.states[self.G + "|KXOTHER-26DEC19OTHER"] = ("pre", "")
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
 
     def test_waiting_order_is_cancelled_when_the_game_starts(self):
         self.r.sync()

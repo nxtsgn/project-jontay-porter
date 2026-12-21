@@ -44,6 +44,10 @@ MIXED_GAMES = [
     # San Francisco women, 2026-12-19: Ball State and Idaho State. $1,374 of $1,379 paper profit on unpicked orders
     # since going live came from mixing them; the real bot placed 10 such orders (none filled).
     [["-26DEC19BALLSF", "wcbb-sf-ballst-2026-12-19"], ["-26DEC19IDSTSF", "wcbb-sf-idhst-2026-12-19"]],
+    # Soccer, matched by name similarity: a second Kalshi game got the same key as a real pairing (found 2026-12-21).
+    [["-26DEC12STKWBA", "eflch-sto-wba-2026-12-12"], ["-26DEC12WHUBRC"]],
+    [["-26DEC13ATMVCF", "lal-atm-val-2026-12-13"], ["-26DEC13RMAOSA"]],
+    [["-26DEC13INTTOR", "sea-int-tor-2026-12-13"], ["-26DEC13NAPACM"]],
 ]
 KALSHI_EVENT = re.compile(r"\bKX[A-Z0-9]+-(\d\d[A-Z]{3}\d\d[A-Z0-9]+)")
 
@@ -60,9 +64,14 @@ def clean(rows):
     return [r for r in rows if not mixed_game(r)]
 
 
-def read_rows(path):
+# Not filtered: trader_ledger.csv records practice trades the trader actually took (two of them on the mixed game,
+# both losses); dropping them would hide losses, and the trader rewrites that file from what it reads.
+KEEP_MIXED = {"trader_ledger.csv"}
+
+
+def read_rows(path, keep_mixed=False):
     """All rows of a data/paper CSV, archived days first, then the live file, without rows that mix two games (see
-    MIXED_GAMES). [] if neither exists."""
+    MIXED_GAMES; keep_mixed=True, or a KEEP_MIXED file, keeps them: use it before rewriting a file). [] if neither exists."""
     path = Path(path)
     rows = []
     if path.name in ROTATED:
@@ -72,7 +81,7 @@ def read_rows(path):
     if path.exists():
         with path.open(newline="") as fh:
             rows.extend(csv.DictReader(fh))
-    return clean(rows)
+    return rows if keep_mixed or path.name in KEEP_MIXED else clean(rows)
 
 
 def _write_gz(p, fields, rows):

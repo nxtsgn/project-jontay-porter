@@ -58,6 +58,20 @@ class MixedGames(unittest.TestCase):
         self.assertEqual([ps.mixed_game(r) for r in (sf_false, sf_true, rev_false, two_kalshi, one_kalshi, nba)],
                          [True, False, True, True, False, False])
         self.assertEqual(ps.clean([sf_false, sf_true, nba]), [sf_true, nba])
+        soccer = {"rest_id": "KXLALIGATOTAL-26DEC13RMAOSA-3", "hedge_id": "tsc-lal-atm-val-2026-12-13-2pt5"}
+        soccer_ok = {"rest_id": "KXLALIGATOTAL-26DEC13ATMVCF-3", "hedge_id": "tsc-lal-atm-val-2026-12-13-2pt5"}
+        self.assertEqual([ps.mixed_game(soccer), ps.mixed_game(soccer_ok)], [True, False])
+
+    def test_ledger_keeps_mixed_rows(self):
+        """Practice trades really taken stay, losses included; the trader rewrites this file from what it reads."""
+        import paper_store as ps
+        with tempfile.TemporaryDirectory() as d:
+            row = "a_id,b_id\nKXNCAAWBSPREAD-26DEC19BALLSF-BALL3,KXNCAAWBGAME-26DEC19IDSTSF-IDST\n"
+            for name, n in (("trader_ledger.csv", 1), ("maker_outcomes.csv", 0)):
+                p = Path(d) / name
+                p.write_text(row)
+                self.assertEqual(len(ps.read_rows(p)), n, name)
+                self.assertEqual(len(ps.read_rows(p, keep_mixed=True)), 1, name)
 
 
 if __name__ == "__main__":

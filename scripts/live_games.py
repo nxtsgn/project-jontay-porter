@@ -50,6 +50,11 @@ def kalshi_event(ticker):
     return "-".join(ticker.split("-")[:2])
 
 
+def watch_key(ticker, slug):
+    """'<Polymarket US game>|<Kalshi event>': what GameWatch reads, one per pairing of the two venues' games."""
+    return f"{game_of(slug)}|{kalshi_event(ticker)}"
+
+
 def moved(game, start):
     """True if a start time has left the game's own (US) date: before that day, or after noon UTC the day after."""
     day = datetime.strptime(game[-10:], "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
@@ -181,7 +186,7 @@ class GameWatch(threading.Thread):
             due = [(g, ev) for g, ev in self.want.items()
                    if g not in self.seen or self.clock() - self.seen[g][0] >= (RETRY_S if self.seen[g][1] == "unknown" else REFRESH_S)]
         for g, ev in due:
-            s, why = self._read(g, ev)
+            s, why = self._read(g.split("|")[0], ev)  # a watch_key, or a bare game name
             with self.lock:
                 if g in self.want:
                     self.seen[g] = (self.clock(), s, why)
