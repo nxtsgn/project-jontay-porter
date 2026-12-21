@@ -37,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from find_arbs import f, fee, groups, kalshi_maker_fee  # noqa: E402
+import paper_store  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAPER = ROOT / "data" / "paper"
@@ -398,7 +399,8 @@ def settle_bags():
 def hedger_log():
     """The Oracle hedger's log (fast_hedges.csv on the hedger-data branch), if this run fetched it."""
     p = os.environ.get("HEDGER_LOG")
-    return _rows(Path(p)) if p and os.path.exists(p) and os.path.getsize(p) else []
+    rows = _rows(Path(p)) if p and os.path.exists(p) and os.path.getsize(p) else []
+    return paper_store.clean(rows)  # without fills that paired two different games
 
 
 def reused_depth(same, fast):

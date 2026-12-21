@@ -237,12 +237,14 @@ def scaled(rules, k):
 
 
 class Book:
-    """Practice positions and capital, rebuilt from the ledger each run."""
+    """Practice positions and capital, rebuilt from the ledger each run. practice=False: an empty book (the ledger's
+    practice-only taker trades left out), for the resting orders the real bot places once the rules say live."""
 
-    def __init__(self, rules, now):
+    def __init__(self, rules, now, practice=True):
         self.rules, self.now = rules, now
         self.ledger = _read(LEDGER)
-        self.open = [h for h in self.ledger if h.get("pnl") in ("", None) and _ts(h["event_time"]) + SETTLE_AFTER > now]
+        self.open = [h for h in self.ledger if h.get("pnl") in ("", None) and _ts(h["event_time"]) + SETTLE_AFTER > now] \
+            if practice else []
         self.deployed = Counter()
         for h in self.open:
             c = float(h["contracts"])
@@ -418,6 +420,10 @@ def cycle(taker_opps, maker_plans, ts, rules=None):
     k = 1.0 if real else scale_for(base, equity)
     rules = scaled(base, k)
     book = Book(rules, now)
+    # Live: the real bot places only the resting (maker) orders, and live_runner.py applies the real caps and cash. The
+    # taker strategy stays practice-only, so its ledger trades must not use up the real orders' caps or Kalshi money
+    # (2026-12-18: two practice trades held $25.66 of the $49 budget for over a day). Paper and dry run share one book.
+    mbook = Book(rules, now, practice=False) if real else book
     rej, status = Counter(), "ok"
     ll = rules["loss_limits"]
     peak = max([start, equity] + [f(r.get("equity")) for r in _read(RUNS) if r.get("equity") and r["ts_utc"] >= EQUITY_RESET_TS])
@@ -431,7 +437,7 @@ def cycle(taker_opps, maker_plans, ts, rules=None):
     if status == "ok":
         t_acc = taker(rules, book, taker_opps or [], ts, now, rej)
         if "kalshi_maker_pmus_hedge" in rules["allowed"]["strategies"]:
-            m_acc = maker(rules, book, maker_plans or [], ts, now, rej, fill_rates(outcomes, now))
+            m_acc = maker(rules, mbook, maker_plans or [], ts, now, rej, fill_rates(outcomes, now))
     orders = [dict(ts_utc=ts, mode=mode, strategy="taker" if a["key"][0] == "T" else "maker", hedge_key=a["key"], leg=leg,
                    venue=p["venue"], market_id=p["body"].get("ticker") or p["body"].get("marketSlug"), payload=json.dumps(p["body"]))
               for a in t_acc + m_acc for leg, p in a["legs"]]
@@ -442,12 +448,12 @@ def cycle(taker_opps, maker_plans, ts, rules=None):
         _write(LEDGER, LEDGER_FIELDS, [a["ledger"] for a in t_acc])
     _write(RUNS, RUN_FIELDS, [dict(ts_utc=ts, mode=mode, status=status, taker_candidates=len(taker_opps or []),
                                    taker_accepted=len(t_acc), maker_candidates=len(maker_plans or []), maker_accepted=len(m_acc),
-                                   open_hedges=len(book.open), deployed_kalshi=round(book.deployed["kalshi"], 2),
-                                   deployed_pmus=round(book.deployed["polymarket_us"], 2),
+                                   open_hedges=len(mbook.open), deployed_kalshi=round(mbook.deployed["kalshi"], 2),
+                                   deployed_pmus=round(mbook.deployed["polymarket_us"], 2),
                                    realized_today=round(settled_today, 2), realized_total=round(settled, 2),
                                    rejections=json.dumps(dict(rej)), equity=round(equity, 2), scale=k)])
     print(f"trader [{mode}] {status}: equity ${equity:.2f}, bet size x{k}; taker {len(t_acc)}/{len(taker_opps or [])}, resting {len(m_acc)}/{len(maker_plans or [])} "
-          f"accepted; open {len(book.open)}; Kalshi ${book.deployed['kalshi']:.2f} / PM-US ${book.deployed['polymarket_us']:.2f} "
+          f"accepted; open {len(mbook.open)}; Kalshi ${mbook.deployed['kalshi']:.2f} / PM-US ${mbook.deployed['polymarket_us']:.2f} "
           f"in use; rejected {dict(rej.most_common(4))}")
     return t_acc, m_acc
 

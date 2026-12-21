@@ -44,5 +44,21 @@ class PaperStoreTest(unittest.TestCase):
             self.assertEqual(paper_store.read_rows(p), [{"a": "1", "b": "2"}])
 
 
+class MixedGames(unittest.TestCase):
+    """Rows that pair two different games are left out of every reader (2026-12-21)."""
+
+    def test_rows(self):
+        import paper_store as ps
+        sf_false = {"rest_id": "KXNCAAWBGAME-26DEC19BALLSF-SF", "hedge_id": "aec-wcbb-sf-idhst-2026-12-19"}
+        sf_true = {"rest_id": "KXNCAAWBSPREAD-26DEC19BALLSF-SF2", "hedge_id": "aec-wcbb-sf-ballst-2026-12-19"}
+        rev_false = {"rest_id": "tsc-wcbb-sf-ballst-2026-12-19-149pt5", "hedge_id": "KXNCAAWBTOTAL-26DEC19IDSTSF-150"}
+        two_kalshi = {"a_id": "KXEFLCHAMPIONSHIPTOTAL-26DEC12STKWBA-3", "b_id": "KXEFLCHAMPIONSHIPTOTAL-26DEC12WHUBRC-3"}
+        one_kalshi = {"a_id": "KXNBAGAME-26DEC21LALMIN-LAL", "b_id": "KXNBASPREAD-26DEC21LALMIN-LAL5", "x": ""}
+        nba = {"rest_id": "KXNBAPTS-26DEC21LALMIN-LALLJAMES23-25", "hedge_id": "astatc-nba-lal-min-2026-12-21-pts-x"}
+        self.assertEqual([ps.mixed_game(r) for r in (sf_false, sf_true, rev_false, two_kalshi, one_kalshi, nba)],
+                         [True, False, True, True, False, False])
+        self.assertEqual(ps.clean([sf_false, sf_true, nba]), [sf_true, nba])
+
+
 if __name__ == "__main__":
     unittest.main()

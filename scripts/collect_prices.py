@@ -195,9 +195,60 @@ class Game:
             inconf = sorted(k for k in keys if k in cfg["conf"])
             self.canon = inconf[0] if inconf else None
             self.teams = self.canon  # opponents' names differ across venues; the conference team identifies the game
+            self.opp = "|".join(sorted(set(keys) - {self.canon})) or (self.canon or "")
         else:
             self.canon = sorted(keys)[0]
             self.teams = "|".join(sorted(keys))
+
+
+# Rows are paired by (sport, date, teams). College games are keyed by the conference team + date only, and soccer by
+# name similarity, so two different games could get one key and be hedged against each other. It happened: San
+# Francisco women's two games on 2026-12-19 (Ball State, Idaho State) were mixed on both venues, and in soccer Kalshi's
+# events STKWBA and WHUBRC (2026-12-12), and ATMVCF and RMAOSA (2026-12-13), each pair got one key.
+# Every game seen is recorded here per venue, and game_guard() drops any key that is more than one game on a venue,
+# or (college) whose opponent differs between the venues.
+GAMES_SEEN = {}  # (sport, date, teams) -> {venue: {(game_id, opponent)}}
+STATE_CODES = {"al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "id", "il", "in", "ia", "ks", "ky", "la",
+               "me", "md", "ma", "mi", "mn", "ms", "mo", "mt", "ne", "nv", "nh", "nj", "nm", "ny", "nc", "nd", "oh", "ok",
+               "or", "pa", "ri", "sc", "sd", "tn", "tx", "ut", "vt", "va", "wa", "wv", "wi", "wy"}
+
+
+def note_game(sport, venue, g, game_id):
+    if g.canon:
+        GAMES_SEEN.setdefault((sport, g.date, g.teams), {}).setdefault(venue, set()).add((game_id, getattr(g, "opp", "")))
+
+
+def same_opponent(a, b):
+    """True when two normalized opponent names are surely the same team. Strict on purpose: 'idaho' is NOT
+    'idaho state'. Allowed: identical, a trailing state code ('st thomas mn'), or an abbreviation of the initials
+    with an optional 'u' for university ('nau' = northern arizona)."""
+    if a == b:
+        return True
+    ta, tb = a.split(), b.split()
+    short, long_ = sorted((ta, tb), key=len)
+    if len(long_) == len(short) + 1 and long_[:len(short)] == short and long_[-1] in STATE_CODES:
+        return True
+    if len(short) == 1 and len(long_) >= 2:
+        ini = "".join(t[0] for t in long_ if t != "the")
+        return short[0] in (ini, ini + "u")
+    return False
+
+
+def game_guard(rows):
+    """Drop rows whose game can't be confirmed as the same single game on both venues."""
+    bad = set()
+    for key, by in GAMES_SEEN.items():
+        k, p = by.get("kalshi", set()), by.get("polymarket_us", set())
+        if len(k) > 1 or len(p) > 1:
+            bad.add(key)
+            print(f"WARN games: {key[2]} has more than one game on {key[1]} ({key[0]}): Kalshi "
+                  f"{sorted(o for _, o in k)}, Polymarket US {sorted(o for _, o in p)}; not trading it", file=sys.stderr)
+        elif SPORTS[key[0]]["college"] and k and p and not same_opponent(next(iter(k))[1], next(iter(p))[1]):
+            bad.add(key)
+            print(f"WARN college: {key[2]} on {key[1]} ({key[0]}) plays {next(iter(k))[1]!r} on Kalshi but "
+                  f"{next(iter(p))[1]!r} on Polymarket US; not trading it (add an alias in teams.py if it is the same "
+                  f"team)", file=sys.stderr)
+    return [r for r in rows if (r["sport"], r["game_date"], r["teams"]) not in bad]
 
 
 def team_key(sport, code=None, name=None):
@@ -256,6 +307,7 @@ def kalshi_rows(sport, ts):
         g = Game(sport, date, set(keys.values()))
         if g.canon:
             games[seg] = (g, keys)
+            note_game(sport, "kalshi", g, seg)
 
     def base(m, g, mtype):
         return {"venue": "kalshi", "sport": sport, "market_id": m["ticker"], "game_date": g.date, "teams": g.teams,
@@ -415,6 +467,7 @@ def pmus_rows(sport, ts, markets):
         g = Game(sport, date, {ka, kh})
         if not g.canon:
             continue
+        note_game(sport, "polymarket_us", g, (a, h))
         quotes = pmus_quotes(m)
         if not quotes:
             continue
@@ -466,9 +519,11 @@ def main():
     ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     pm_all = pmus_markets(now, a.horizon_hours)
     rows = []
+    GAMES_SEEN.clear()
     for sp in sports:
         pm_rows = pmus_rows(sp, ts, pm_all)  # first: soccer matching needs the Polymarket US games
         rows += kalshi_rows(sp, ts) + pm_rows
+    rows = game_guard(rows)
     cutoff = now + timedelta(hours=a.horizon_hours)
 
     def soon(r):

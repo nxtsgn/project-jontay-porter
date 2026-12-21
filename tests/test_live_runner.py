@@ -1033,6 +1033,14 @@ class GamesOff(Base):
         self.r.sync()
         self.assertEqual(self.k.n, 1)
 
+    def test_waiting_order_is_cancelled_when_the_game_starts(self):
+        self.r.sync()
+        self.assertEqual(len(self.k.orders), 1)
+        self.g.states[self.G] = ("started", "Polymarket US: Q1")
+        self.r.sync()
+        self.assertEqual(self.k.orders, {})
+        self.assertIsNone(self.r.killed)
+
     def test_position_on_a_postponed_game_kills(self):
         self.src = plan_rows(n=2)
         self.r.sync()

@@ -12,6 +12,7 @@ Why (2026-12-12): taker_candidates.csv hit 100 MB, GitHub refused every price-da
 import csv
 import gzip
 import io
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -34,8 +35,34 @@ def _read_gz(p):
         return list(csv.DictReader(fh))
 
 
+# Rows that pair two DIFFERENT games are false results and are left out of every reader (learner, fill-rate ranking,
+# trader, dashboards, post-mortems). The files themselves are not edited. Until 2026-12-21 the collector keyed college
+# games by one team + date, so a team with two games on one date had them mixed (collect_prices.college_guard now
+# prevents it). Each group below lists one team's games on that date; each inner list holds the ids of ONE game on
+# both venues. A row naming more than one game of a group is mixed.
+MIXED_GAMES = [
+    # San Francisco women, 2026-12-19: Ball State and Idaho State. $1,374 of $1,379 paper profit on unpicked orders
+    # since going live came from mixing them; the real bot placed 10 such orders (none filled).
+    [["-26DEC19BALLSF", "wcbb-sf-ballst-2026-12-19"], ["-26DEC19IDSTSF", "wcbb-sf-idhst-2026-12-19"]],
+]
+KALSHI_EVENT = re.compile(r"\bKX[A-Z0-9]+-(\d\d[A-Z]{3}\d\d[A-Z0-9]+)")
+
+
+def mixed_game(row):
+    """True if the row pairs two different games: two Kalshi events, or two games of a MIXED_GAMES group."""
+    text = "|".join(str(v) for v in row.values() if v)
+    if len(set(KALSHI_EVENT.findall(text))) > 1:
+        return True
+    return any(sum(any(x in text for x in ids) for ids in group) > 1 for group in MIXED_GAMES)
+
+
+def clean(rows):
+    return [r for r in rows if not mixed_game(r)]
+
+
 def read_rows(path):
-    """All rows of a data/paper CSV, archived days first, then the live file. [] if neither exists."""
+    """All rows of a data/paper CSV, archived days first, then the live file, without rows that mix two games (see
+    MIXED_GAMES). [] if neither exists."""
     path = Path(path)
     rows = []
     if path.name in ROTATED:
@@ -45,7 +72,7 @@ def read_rows(path):
     if path.exists():
         with path.open(newline="") as fh:
             rows.extend(csv.DictReader(fh))
-    return rows
+    return clean(rows)
 
 
 def _write_gz(p, fields, rows):

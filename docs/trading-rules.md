@@ -74,7 +74,9 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   - a game it holds a position on is postponed, cancelled, abandoned or moved to another day. It checks both venues about once a
     minute. Postponements are where Kalshi and Polymarket US settle differently, see
     [the rules review §9b](../research/legal-and-rules-review.md). If it only has orders waiting on that game, it cancels them and
-    carries on with other games,
+    carries on with other games. The same applies when the two venues' start times for the game differ by more than an
+    hour, since that means the order and its hedge may be on two different games (added 2026-12-21). Orders still waiting
+    when a game starts are cancelled without a kill,
   - a leg can't be hedged within 15 seconds, or
   - a hedge fills at a worse price than its limit, which should be impossible.
 

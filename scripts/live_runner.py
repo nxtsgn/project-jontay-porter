@@ -727,7 +727,8 @@ class Runner:
         self.last["sync"] = min(self.last["sync"], self.clock() - SYNC_S + s)
 
     def check_games(self):
-        """Cancel orders on a game that is off; if we hold a position on it, stop (the rules leave the rest to a person)."""
+        """Cancel orders on a game that has started or is off; if we hold a position on a game that is off, stop (the
+        rules leave the rest to a person)."""
         try:
             held = self.held(strict=False)
         except Exception:  # noqa: BLE001  (fill log unreadable: still check waiting orders and fills being hedged)
@@ -737,6 +738,10 @@ class Runner:
         self.games.watch({**self.want_games, **games})
         for g in games:
             state, why = self.games.state(g)
+            if state == "started":
+                for oid, o in list(self.resting.items()):
+                    if live_games.game_of(o["hedge_slug"]) == g:
+                        self.cancel_one(oid, f"game has started: {why}")
             if state != "off":
                 continue
             for oid, o in list(self.resting.items()):

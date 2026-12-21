@@ -8,7 +8,9 @@ too (checked 2026-12-17 on 875 games since November: none falls outside the wind
 state(game) is one of
     pre      both venues say it hasn't started and is on: orders are allowed
     started  running or over: no new orders
-    off      either venue says postponed, cancelled or abandoned, or it moved to another day
+    off      either venue says postponed, cancelled or abandoned, or it moved to another day, or the two venues' start
+             times differ by more than an hour (then they may not be the same game: added 2026-12-21 after a college
+             team's two games on one date were paired; 171 of 171 games on both venues that day had identical starts)
     unknown  not read yet, not readable, or a word we don't know: no new orders
 """
 import gzip
@@ -103,16 +105,50 @@ def get(url, timeout=8):
         return json.loads(gzip.decompress(raw) if r.headers.get("Content-Encoding") == "gzip" else raw)
 
 
+SAME_GAME_S = 60 * 60  # the venues' start times for one game agree to the minute; further apart is another game
+
+
+def different_games(milestones, event):
+    """Why the Kalshi event and the Polymarket US game look like two different games (or "")."""
+    def t(x):
+        return datetime.strptime(x[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+    ps = event.get("startTime") or ""
+    ks = [m.get("start_date") or "" for m in milestones]
+    ks = [k for k in ks if len(k) >= 19]
+    if len(ps) < 19 or not ks:
+        return ""
+    if any(abs(t(k) - t(ps)) > SAME_GAME_S for k in ks):
+        return f"start times differ (Kalshi {', '.join(ks)}, Polymarket US {ps}): may not be the same game"
+    return ""
+
+
 def read(game, event, get=get):
     """One game from both venues. A venue that can't be read is 'unknown'; the other may still say 'off'."""
+    raw = {}
+
     def one(fn):
         try:
             return fn()
         except Exception as e:  # noqa: BLE001
             return "unknown", f"can't read its status: {e!r}"[:160]
+
+    def kal():
+        raw["k"] = get(f"{KALSHI}/milestones?{q}")["milestones"]
+        return kalshi_state(game, raw["k"])
+
+    def pm():
+        raw["p"] = get(f"{PMUS}/v1/events/slug/{game}")["event"]
+        return pmus_state(game, raw["p"])
     q = urllib.parse.urlencode({"limit": 20, "related_event_ticker": event})
-    return combine(one(lambda: kalshi_state(game, get(f"{KALSHI}/milestones?{q}")["milestones"])),
-                   one(lambda: pmus_state(game, get(f"{PMUS}/v1/events/slug/{game}")["event"])))
+    state = combine(one(kal), one(pm))
+    if state[0] != "off" and "k" in raw and "p" in raw:
+        try:
+            why = different_games(raw["k"], raw["p"])
+        except Exception as e:  # noqa: BLE001  (unparseable time: don't call it on)
+            return "unknown", f"can't compare start times: {e!r}"[:160]
+        if why:
+            return "off", why
+    return state
 
 
 class GameWatch(threading.Thread):

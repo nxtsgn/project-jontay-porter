@@ -313,6 +313,7 @@ def reverse_tables(d, out):
         r = subprocess.run(["git", "show", "origin/hedger-data:reverse_hedges.csv"], capture_output=True, text=True,
                            cwd=Path(__file__).resolve().parent.parent)
         fills = list(csv.DictReader(r.stdout.splitlines())) if r.returncode == 0 else []
+    fills = paper_store.clean(fills)  # without fills that paired two different games
     runs = _read(d, "reverse_runs.csv")
     rows = []
     for r in sorted(fills, key=lambda r: r["fill_ts"], reverse=True):

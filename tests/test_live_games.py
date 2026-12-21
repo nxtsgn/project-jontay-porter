@@ -54,6 +54,19 @@ class Words(unittest.TestCase):
         for get.period, want in (("NS", "pre"), ("POST", "off"), ("SUS", "unknown")):
             self.assertEqual(lg.read(G, "E", get)[0], want)
 
+    def test_different_start_times_mean_a_different_game(self):
+        # 2026-12-19: San Francisco women played Ball State (Kalshi) and Idaho State (Polymarket US) on one date
+        def get(url):
+            return {"milestones": ms("scheduled", get.k)} if "milestones" in url else {"event": ev("NS", get.p)}
+        for get.k, get.p, want in (("2026-01-09T01:00:00Z", "2026-01-09T01:00:00Z", "pre"),
+                                   ("2026-01-09T01:00:00Z", "2026-01-09T01:45:00Z", "pre"),
+                                   ("2026-01-09T01:00:00Z", "2026-01-09T03:30:00Z", "off"),
+                                   ("2026-01-09T05:30:00Z", "2026-01-08T23:00:00Z", "off")):
+            state, why = lg.read(G, "E", get)
+            self.assertEqual(state, want, (get.k, get.p))
+            if want == "off":
+                self.assertIn("may not be the same game", why)
+
     def test_one_venue_down(self):
         def get(url):
             if "milestones" not in url:

@@ -65,9 +65,9 @@ def read_csv(path):
 def hedger_csv(name, hedger_dir=None):
     """A log from the hedger-data branch: a local folder if given, else `git show origin/hedger-data:<name>`."""
     if hedger_dir:
-        return read_csv(Path(hedger_dir) / name)
+        return read_csv(Path(hedger_dir) / name)  # read_rows leaves out mixed-game rows
     r = subprocess.run(["git", "show", f"origin/hedger-data:{name}"], cwd=ROOT, capture_output=True, text=True)
-    return list(csv.DictReader(io.StringIO(r.stdout))) if r.returncode == 0 else []
+    return paper_store.clean(list(csv.DictReader(io.StringIO(r.stdout)))) if r.returncode == 0 else []
 
 
 def hedger_status(hedger_dir=None):
