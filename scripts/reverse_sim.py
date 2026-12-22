@@ -135,7 +135,7 @@ def plan_reverse(rows, ts, min_edge=0.01, budget=50.0, max_spread=0.25, max_plan
         if edge >= min_edge:
             checked.append(dict(o, contracts=c, hedge_px_at_plan=round(hp, 4), edge_at_plan=round(edge, 4)))
     out, per = [], {}
-    for o in sorted(checked, key=lambda o: -o["edge_at_plan"]):
+    for o in sorted(checked, key=lambda o: rank(o, o["edge_at_plan"])):
         if per.get(o["sport"], 0) < 60 and len(out) < max_plans:
             per[o["sport"]] = per.get(o["sport"], 0) + 1
             out.append(o)

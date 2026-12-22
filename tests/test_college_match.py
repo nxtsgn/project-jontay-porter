@@ -161,6 +161,9 @@ class NamedSports(unittest.TestCase):
                          "2026-12-12")
         C.NAMED_PM_GAMES["ufc"]["2026-12-13"] = [(("chahoo", "Chase Hooper"), ("chrpad", "Chris Padilla"))]
         self.assertIsNone(C.named_match("ufc", "2026-12-13", {"HOO": "Chase Hooper", "PAD": "Chris Padilla"}))
+        # both ways round fit (same surname, one first name a prefix of the other): never guess the orientation
+        C.NAMED_PM_GAMES["ufc"]["2026-12-20"] = [(("alesmi", "Alexander Smith"), ("alxsmi", "Alex Smith"))]
+        self.assertIsNone(C.named_match("ufc", "2026-12-20", {"ASM": "Alex Smith", "ALS": "Alexander Smith"}))
 
 
 if __name__ == "__main__":

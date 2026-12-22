@@ -84,9 +84,9 @@ SPORTS["eurolg"] = dict(college=False, named=True, pm="eurolg", game="KXEUROLEAG
                         total="KXEUROLEAGUETOTAL", props={}, pm_props={})
 # MLB (added 2026-12-22, off-season: nothing listed until spring training). Both venues use the same team codes (az,
 # ath, wsh, tb...; checked on Jul/Aug/Sep 2026 games). Game lines only for now (Polymarket US props: later). Settlement
-# read 2026-12-22: Polymarket US spreads/totals include extra innings, cancelled or postponed > 2 days = last fair price;
-# Kalshi moneyline: postponed games stay open if played within 2 days, otherwise fair price. DIFFERENCE: a Polymarket US
-# moneyline waits up to two WEEKS for a postponed game; live_games stops on a moved game anyway. Doubleheaders: two
+# read 2026-12-22: Polymarket US lines include extra innings and wait up to two WEEKS for a postponed game, then settle
+# at the last-traded price; Kalshi waits 2 days, then a fair price. So a postponement can break the hedge (the two
+# settlement prices needn't add to $1); live_games stops on a moved game anyway. Doubleheaders: two
 # Kalshi games on one date key, so game_guard drops both (safe; start-time matching would recover them).
 SPORTS["mlb"] = dict(college=False, pm="mlb", game="KXMLBGAME", spread="KXMLBSPREAD", total="KXMLBTOTAL",
                      props={}, pm_props={})
@@ -200,8 +200,8 @@ def named_match(sport, date, kcodes):
             for x, y in ((a, b), (b, a)):
                 if same_person(k1, x) and same_person(k2, y):
                     found.append((dd.isoformat(), {c1: x, c2: y}))
-    if len({(d, tuple(sorted(m.values()))) for d, m in found}) != 1:
-        return None
+    if len({(d, tuple(sorted(m.items()))) for d, m in found}) != 1:
+        return None  # no match, two games, or both ways round in one game (same surname, prefix first names): unclear
     return found[0]
 
 
