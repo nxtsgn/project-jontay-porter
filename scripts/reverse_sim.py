@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from find_arbs import f, fee, groups  # noqa: E402
+from find_arbs import f, fee, groups, rank  # noqa: E402
 from maker_sim import DEFAULT_DELAY_S, KALSHI, ORDER_LIFETIME_S, PAPER, _write, epoch, get, rule  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -108,7 +108,7 @@ def plan_reverse(rows, ts, min_edge=0.01, budget=50.0, max_spread=0.25, max_plan
                         best[slot] = o
     # size against the real Kalshi book: only as many contracts as 1/mult of the profitable depth
     checked, mult = [], max(1.0, float(rule("min_hedge_depth_multiple", 1.0)))
-    top = sorted(best.values(), key=lambda o: -o["edge_at_plan"])[:max_book_checks]
+    top = sorted(best.values(), key=lambda o: rank(o, o["edge_at_plan"]))[:max_book_checks]
     # Books read 8 at a time: one by one this took ~40 s and pushed collector runs past their 2-minute slot (2026-12-10).
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=8) as pool:

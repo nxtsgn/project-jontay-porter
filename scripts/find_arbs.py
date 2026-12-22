@@ -56,6 +56,27 @@ def norm_name(n):
     return re.sub(r"[^a-z]", "", n)
 
 
+_LIVE_SPORTS = None
+
+
+def live_sport(sport):
+    """True if the real bot may trade this sport (config allowed.sports). Sports collected for paper only rank after
+    these wherever candidates are cut to a top N, so they never take a tradeable candidate's place (2026-12-22)."""
+    global _LIVE_SPORTS
+    if _LIVE_SPORTS is None:
+        try:
+            cfg = json.loads((Path(__file__).resolve().parent.parent / "config" / "trading_rules.json").read_text())
+            _LIVE_SPORTS = set(cfg["allowed"]["sports"])
+        except Exception:  # noqa: BLE001  (unreadable: rank every sport alike, as before)
+            _LIVE_SPORTS = set()
+    return not _LIVE_SPORTS or sport in _LIVE_SPORTS
+
+
+def rank(o, edge):
+    """Sort key: tradeable sports first, then the biggest edge."""
+    return (not live_sport(o.get("sport")), -edge)
+
+
 def player_key(n):
     """The name props are paired on: norm_name plus the jersey number when a venue gives one. Both venues add "(#NN)"
     only when two players share a name (Vancouver's Elias Pettersson #25 and #40), so #40 pairs only with #40, and a
@@ -130,7 +151,7 @@ def hedges(rows, ts, contracts=50, max_spread=0.10, min_net=0.0):
                                 b_venue=b["venue"], b_id=b["market_id"], b_line=lb, b_flipped=b.get("flipped", 0), b_price=pb, b_fee_coef=f(b["fee_coef"]),
                                 contracts=contracts, cost=round(pa + pb, 4), fees=round(fees, 2),
                                 net_per_contract=round(net, 4), net_total=round(net * contracts, 2), middle=la < lb))
-    out.sort(key=lambda o: -o["net_per_contract"])
+    out.sort(key=lambda o: rank(o, o["net_per_contract"]))
     return out
 
 

@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from find_arbs import f, fee, groups, kalshi_maker_fee  # noqa: E402
+from find_arbs import f, fee, groups, kalshi_maker_fee, rank  # noqa: E402
 import paper_store  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -162,7 +162,7 @@ def plan(rows, ts, min_edge=0.01, budget=50.0, max_spread=0.25, max_plans=150, m
     # Top-of-book quotes on Polymarket US are often dust (e.g. 0.07 contracts), so re-price the hedge against the real
     # book for the planned size before keeping a plan: average price for `contracts`, shrinking size to what's there.
     checked, mult = [], max(1.0, float(rule("min_hedge_depth_multiple", 1.0)))
-    todo = sorted(best.values(), key=lambda o: -o["edge_at_plan"])[:max_book_checks]
+    todo = sorted(best.values(), key=lambda o: rank(o, o["edge_at_plan"]))[:max_book_checks]
     # Polymarket US books read 8 at a time: one by one took 20-50 s of a 2-minute collector run (2026-12-11). Kalshi's
     # trade tape (resolve) stays one at a time: it refuses parallel reads (HTTP 429 on 25 of 30 at 3 workers).
     with ThreadPoolExecutor(max_workers=BOOK_WORKERS) as pool:
@@ -191,7 +191,7 @@ def plan(rows, ts, min_edge=0.01, budget=50.0, max_spread=0.25, max_plans=150, m
             checked.append(dict(o, contracts=c, hedge_px_at_plan=round(hp, 4), edge_at_plan=round(edge, 4)))
     # best plans first, but no sport may take more than 60 slots, so football and college get tested too
     out, per = [], {}
-    for o in sorted(checked, key=lambda o: -o["edge_at_plan"]):
+    for o in sorted(checked, key=lambda o: rank(o, o["edge_at_plan"])):
         if per.get(o["sport"], 0) < 60 and len(out) < max_plans:
             per[o["sport"]] = per.get(o["sport"], 0) + 1
             out.append(o)

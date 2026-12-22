@@ -98,7 +98,10 @@ def maker_samples():
     """(groups, value per contract offered, filled?) for every resolved plan. Conservative valuation."""
     bags = {(b["placed_ts"], b["rest_id"]): _f(b["bag_pnl"]) for b in _read(PAPER / "maker_bags.csv")}
     out = []
+    import find_arbs
     for o in _read(PAPER / "maker_outcomes.csv"):
+        if not find_arbs.live_sport(o.get("sport")):
+            continue  # paper-only sport: kept out of the pooled groups the real orders are judged by (2026-12-22)
         c = max(_f(o["contracts"], 1), 1)
         filled = _f(o["filled"])
         v = _f(o["locked_pnl"])
@@ -120,7 +123,10 @@ def taker_samples():
     times = sorted(by_ts)
     nxt = {t: (by_ts[times[i + 1]] if i + 1 < len(times) else None) for i, t in enumerate(times)}
     out = []
+    import find_arbs
     for r in rows:
+        if not find_arbs.live_sport(r.get("sport")):
+            continue  # paper-only sport (see maker_samples)
         later = nxt[r["ts_utc"]]
         if later is None:
             continue  # newest run: persistence not known yet

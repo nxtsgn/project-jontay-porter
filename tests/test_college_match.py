@@ -120,5 +120,19 @@ class EuroLeague(unittest.TestCase):
         self.assertNotIn("paris", q.teams)
 
 
+class PaperOnlySports(unittest.TestCase):
+    def test_tradeable_sports_rank_first(self):
+        import find_arbs
+        find_arbs._LIVE_SPORTS = {"nba"}
+        try:
+            cands = [{"sport": "eurolg", "e": 0.09}, {"sport": "nba", "e": 0.02}, {"sport": "nba", "e": 0.05}]
+            out = sorted(cands, key=lambda o: find_arbs.rank(o, o["e"]))
+            self.assertEqual([(o["sport"], o["e"]) for o in out], [("nba", 0.05), ("nba", 0.02), ("eurolg", 0.09)])
+        finally:
+            find_arbs._LIVE_SPORTS = None
+        self.assertTrue(find_arbs.live_sport("nba"))
+        self.assertFalse(find_arbs.live_sport("eurolg"))
+
+
 if __name__ == "__main__":
     unittest.main()
