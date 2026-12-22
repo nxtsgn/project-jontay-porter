@@ -246,6 +246,38 @@ def game_guard(rows):
     return [r for r in rows if (r["sport"], r["game_date"], r["teams"]) not in bad]
 
 
+def player_id(r):
+    """The venue's own id for a prop row's player: Kalshi KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON25-1 -> VANEPETTERSSON25,
+    Polymarket US astatc-nhl-van-sj-2026-12-14-goals-elipet-gte1 -> elipet."""
+    if r["venue"] == "kalshi":
+        parts = r["market_id"].split("-")
+        return parts[2] if len(parts) > 3 else r["market_id"]
+    m = re.match(r".*-([a-z0-9]+)-gte\d+$", r["market_id"])
+    return m[1] if m else r["market_id"]
+
+
+def player_guard(rows):
+    """Drop props whose player can't be told apart. Rows are paired by game + normalized name, so two players with one
+    name on a game were paired with each other (Vancouver's Elias Pettersson #25 and #40, 2026-12-14; Polymarket US's
+    'elipet' fits both). A name with more than one player id on a venue, or a Kalshi name carrying a jersey number
+    (Kalshi adds one only when names clash), drops every prop of that name in that game on both venues."""
+    import find_arbs
+    ids, bad = {}, set()
+    for r in rows:
+        if not r.get("player"):
+            continue
+        k = (r["sport"], r["game_date"], r["teams"], find_arbs.norm_name(r["player"]))
+        ids.setdefault(k, {}).setdefault(r["venue"], set()).add(player_id(r))
+        if r["venue"] == "kalshi" and "(#" in r["player"]:
+            bad.add(k)
+    bad |= {k for k, by in ids.items() if any(len(v) > 1 for v in by.values())}
+    for k in sorted(bad):
+        print(f"WARN players: two players named {k[3]!r} in {k[2]} on {k[1]} ({k[0]}): ids {ids.get(k)}; "
+              f"not trading their props", file=sys.stderr)
+    return [r for r in rows if not (r.get("player") and (r["sport"], r["game_date"], r["teams"],
+                                                         find_arbs.norm_name(r["player"])) in bad)]
+
+
 def team_key(sport, code=None, name=None):
     if SPORTS[sport].get("soccer"):
         return (code or "").lower()
@@ -518,7 +550,7 @@ def main():
     for sp in sports:
         pm_rows = pmus_rows(sp, ts, pm_all)  # first: soccer matching needs the Polymarket US games
         rows += kalshi_rows(sp, ts) + pm_rows
-    rows = game_guard(rows)
+    rows = player_guard(game_guard(rows))
     cutoff = now + timedelta(hours=a.horizon_hours)
 
     def soon(r):

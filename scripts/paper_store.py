@@ -52,10 +52,17 @@ MIXED_GAMES = [
 KALSHI_EVENT = re.compile(r"\bKX[A-Z0-9]+-(\d\d[A-Z]{3}\d\d[A-Z0-9]+)")
 
 
+# Two players with one name on one team, paired with each other (collect_prices.player_guard now prevents it): Vancouver's
+# Elias Pettersson #25 and #40 (NHL games Dec 14 and Dec 16 in the logs). Any prop row naming them, on either venue,
+# is left out: Polymarket US's id 'elipet' can't tell them apart.
+MIXED_PLAYERS = ["-VANEPETTERSSON", "-elipet-"]
+
+
 def mixed_game(row):
-    """True if the row pairs two different games: two Kalshi events, or two games of a MIXED_GAMES group."""
+    """True if the row pairs two different games (two Kalshi events, or two games of a MIXED_GAMES group) or names a
+    player in MIXED_PLAYERS."""
     text = "|".join(str(v) for v in row.values() if v)
-    if len(set(KALSHI_EVENT.findall(text))) > 1:
+    if len(set(KALSHI_EVENT.findall(text))) > 1 or any(x in text for x in MIXED_PLAYERS):
         return True
     return any(sum(any(x in text for x in ids) for ids in group) > 1 for group in MIXED_GAMES)
 

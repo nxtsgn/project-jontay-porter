@@ -74,3 +74,32 @@ class Guard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Players(unittest.TestCase):
+    """Two players with one name on one game must not be paired (Vancouver's Elias Petterssons, 2026-12-14)."""
+
+    def prop(self, venue, mid, player, teams="sj|van"):
+        return {"venue": venue, "sport": "nhl", "game_date": "2026-12-14", "teams": teams, "market_id": mid,
+                "player": player, "market_type": "goals"}
+
+    def test_namesakes_dropped_others_kept(self):
+        rows = [self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON25-1", "Elias Pettersson"),
+                self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON40-1", "Elias Pettersson"),
+                self.prop("polymarket_us", "astatc-nhl-van-sj-2026-12-14-goals-elipet-gte1", "Elias Pettersson"),
+                self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANQHUGHES43-1", "Quinn Hughes"),
+                self.prop("kalshi", "KXNHLPTS-26DEC14VANSJ-VANQHUGHES43-1", "Quinn Hughes"),
+                self.prop("polymarket_us", "astatc-nhl-van-sj-2026-12-14-pts-quihug-gte1", "Quinn Hughes"),
+                dict(self.prop("kalshi", "KXNHLTOTAL-26DEC14VANSJ-6", ""), market_type="totals")]
+        out = C.player_guard(rows)
+        self.assertEqual([r["player"] for r in out], ["Quinn Hughes"] * 3 + [""])
+
+    def test_kalshi_jersey_number_means_a_clash(self):
+        rows = [self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON25-1", "Elias Pettersson (#25)"),
+                self.prop("polymarket_us", "astatc-nhl-van-sj-2026-12-14-goals-elipet-gte1", "Elias Pettersson")]
+        self.assertEqual(C.player_guard(rows), [])
+
+    def test_same_name_other_game_is_separate(self):
+        rows = [self.prop("kalshi", "KXNBAPTS-26DEC14AAABBB-AAAJSMITH1-5", "John Smith", teams="aaa|bbb"),
+                self.prop("kalshi", "KXNBAPTS-26DEC14CCCDDD-CCCJSMITH2-5", "John Smith", teams="ccc|ddd")]
+        self.assertEqual(len(C.player_guard(rows)), 2)
