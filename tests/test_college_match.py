@@ -72,10 +72,6 @@ class Guard(unittest.TestCase):
         self.assertEqual(len(C.game_guard(self.rows())), 4)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Players(unittest.TestCase):
     """Two players with one name on one game must not be paired (Vancouver's Elias Petterssons, 2026-12-14)."""
 
@@ -103,3 +99,7 @@ class Players(unittest.TestCase):
         rows = [self.prop("kalshi", "KXNBAPTS-26DEC14AAABBB-AAAJSMITH1-5", "John Smith", teams="aaa|bbb"),
                 self.prop("kalshi", "KXNBAPTS-26DEC14CCCDDD-CCCJSMITH2-5", "John Smith", teams="ccc|ddd")]
         self.assertEqual(len(C.player_guard(rows)), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -258,9 +258,10 @@ def player_id(r):
 
 def player_guard(rows):
     """Drop props whose player can't be told apart. Rows are paired by game + normalized name, so two players with one
-    name on a game were paired with each other (Vancouver's Elias Pettersson #25 and #40, 2026-12-14; Polymarket US's
-    'elipet' fits both). A name with more than one player id on a venue, or a Kalshi name carrying a jersey number
-    (Kalshi adds one only when names clash), drops every prop of that name in that game on both venues."""
+    name on a game were paired with each other: Kalshi's Elias Pettersson #25 with Polymarket US's #40 (Vancouver,
+    2026-12-14 and 16), because the pairing name drops the "(#NN)". A name with more than one player id on a venue, or
+    a name carrying a jersey number on either venue (they add one only when names clash), drops every prop of that name
+    in that game on both venues."""
     import find_arbs
     ids, bad = {}, set()
     for r in rows:
@@ -268,7 +269,7 @@ def player_guard(rows):
             continue
         k = (r["sport"], r["game_date"], r["teams"], find_arbs.norm_name(r["player"]))
         ids.setdefault(k, {}).setdefault(r["venue"], set()).add(player_id(r))
-        if r["venue"] == "kalshi" and "(#" in r["player"]:
+        if "(#" in r["player"]:
             bad.add(k)
     bad |= {k for k, by in ids.items() if any(len(v) > 1 for v in by.values())}
     for k in sorted(bad):
