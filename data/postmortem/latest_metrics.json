@@ -1,27 +1,27 @@
 {
- "day": "2026-12-20",
+ "day": "2026-12-21",
  "utc_window": [
-  "2026-12-20T07:00:00Z",
-  "2026-12-21T07:00:00Z"
+  "2026-12-21T07:00:00Z",
+  "2026-12-22T07:00:00Z"
  ],
- "as_of": "2026-12-21T16:32:23Z",
+ "as_of": "2026-12-22T16:32:24Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 1410,
-   "fills": 1,
-   "unhedged_fills": 0,
+   "plans": 1160,
+   "fills": 2,
+   "unhedged_fills": 2,
    "open_leftovers": 0,
-   "value_usd": 0.03
+   "value_usd": -2.15
   },
   "skipped_at_trader_size": {
-   "plans": 2127,
+   "plans": 1760,
    "fills": 0,
    "unhedged_fills": 0,
    "open_leftovers": 0,
    "value_usd": 0.0
   },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 0.11,
+  "full_size_all_plans_usd": -2.79,
   "skipping_saved_usd": -0.0,
   "by_kind": {
    "moneyline": {
@@ -30,9 +30,9 @@
     "fills": 0
    },
    "prop": {
-    "taken_usd": 0.03,
+    "taken_usd": -2.15,
     "skipped_usd": 0.0,
-    "fills": 1
+    "fills": 2
    },
    "spread": {
     "taken_usd": 0.0,
@@ -48,155 +48,184 @@
  },
  "ranking": {
   "used (the trader's actual picks)": {
-   "value_usd": 0.03,
-   "picks": 1410,
-   "fills": 1
+   "value_usd": -2.15,
+   "picks": 1160,
+   "fills": 2
   },
   "biggest edge first": {
-   "value_usd": 0.03,
-   "picks": 1441,
-   "fills": 1
+   "value_usd": -2.15,
+   "picks": 1155,
+   "fills": 2
   },
   "edge per dollar tied up": {
-   "value_usd": 0.03,
-   "picks": 1462,
-   "fills": 1
+   "value_usd": -2.15,
+   "picks": 1197,
+   "fills": 2
   },
   "edge + learner score (the trader's formula)": {
-   "value_usd": 0.03,
-   "picks": 1441,
-   "fills": 1
+   "value_usd": -2.15,
+   "picks": 1156,
+   "fills": 2
   },
   "perfect hindsight (ceiling)": {
-   "value_usd": 0.03,
-   "picks": 1441,
-   "fills": 1
+   "value_usd": -2.15,
+   "picks": 1155,
+   "fills": 2
   }
  },
  "hedger": {
   "health_now": {
-   "last_sync_ok": "2026-12-21T16:26:03Z",
-   "hours_since_sync": 0.1,
+   "last_sync_ok": "2026-12-22T16:30:30Z",
+   "hours_since_sync": 0.0,
    "blind": false
   },
-  "fills_seen": 1,
-  "picked_by_trader": 1,
+  "fills_seen": 3,
+  "picked_by_trader": 3,
   "median_seconds_fill_to_hedge": 3.0,
   "late_fills_excluded_from_speed": 0,
-  "fully_hedged_share": 1.0,
-  "locked_usd": 0.11,
+  "fully_hedged_share": 0.33,
+  "locked_usd": -0.01,
   "same_fill_vs_5min_sim": {
-   "pairs": 1,
-   "fast_hedged_share": 1.0,
-   "sim_hedged_share": 1.0
+   "pairs": 2,
+   "fast_hedged_share": 0.05,
+   "sim_hedged_share": 0.04
   }
  },
  "reverse": {
-  "plans": 63073,
+  "plans": 61920,
   "fills": 14,
-  "contracts_filled": 108.53,
-  "locked_usd": 4.46,
+  "contracts_filled": 192.32,
+  "locked_usd": 10.67,
   "unhedged_contracts": 0.0,
   "unhedged_worst_case_usd": -0.0,
-  "conservative_usd": 4.46,
+  "conservative_usd": 10.67,
   "hedged": 14,
   "PARTIAL": 0,
   "UNHEDGED": 0,
-  "median_seconds_fill_to_hedge": 116,
+  "median_seconds_fill_to_hedge": 35,
   "by_sport": {
-   "nfl": 8,
+   "nba": 4,
    "cbb": 3,
-   "wcbb": 3
+   "wcbb": 6,
+   "nfl": 1
   },
   "accounting": "Polymarket US maker rebate not counted; Kalshi taker fee rounded up per order; unhedged contracts counted as lost",
   "since_start": {
-   "plans": 732691,
-   "fills": 158,
-   "contracts_filled": 1548.72,
-   "locked_usd": 145.59,
+   "plans": 793222,
+   "fills": 90,
+   "contracts_filled": 781.18,
+   "locked_usd": 35.99,
    "unhedged_contracts": 0.0,
    "unhedged_worst_case_usd": -0.0,
-   "conservative_usd": 145.59
+   "conservative_usd": 35.99
   }
  },
  "reconcile": {
-  "both_saw": 1,
+  "both_saw": 2,
   "sim_only": 0,
   "sim_only_within_90s_of_plan": 0,
   "hedger_only": 0,
   "hedger_only_late": 0,
-  "status_changed_by_hedger": 0,
-  "reconciled_usd_change": 0,
-  "examples": []
+  "status_changed_by_hedger": 1,
+  "reconciled_usd_change": 0.01,
+  "examples": [
+   {
+    "player": "Cole Hutson",
+    "sim": "UNHEDGED",
+    "hedger": "PARTIAL",
+    "usd": [
+     -0.0,
+     0.01
+    ]
+   }
+  ]
  },
  "gaps": {
-  "gaps": 3410,
-  "too_good_to_be_real": 112,
-  "median_seconds": 317,
-  "lasted_30s_plus": 3243,
+  "gaps": 3886,
+  "too_good_to_be_real": 60,
+  "median_seconds": 300,
+  "lasted_30s_plus": 3726,
   "catchable": 0,
   "catchable_value_usd": 0
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-12-20T07:00:00Z",
-  "groups": 212,
-  "predicted_c_per_contract": -0.011,
-  "actual_c_per_contract": 0.0,
-  "rank_correlation": -0.025,
+  "model_trained_on_outcomes_before": "2026-12-21T07:00:00Z",
+  "groups": 203,
+  "predicted_c_per_contract": -0.01,
+  "actual_c_per_contract": -0.01,
+  "rank_correlation": -0.04,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.078,
-    "actual_c": 0.001,
-    "plans": 707,
+    "predicted_c": -0.057,
+    "actual_c": 0.003,
+    "plans": 584,
     "fills": 1
    },
    {
-    "predicted_c": -0.011,
+    "predicted_c": -0.004,
     "actual_c": 0.0,
-    "plans": 707,
+    "plans": 584,
+    "fills": 0
+   },
+   {
+    "predicted_c": -0.003,
+    "actual_c": 0.0,
+    "plans": 584,
     "fills": 0
    },
    {
     "predicted_c": -0.001,
     "actual_c": 0.0,
-    "plans": 708,
+    "plans": 584,
     "fills": 0
    },
    {
-    "predicted_c": 0.0,
-    "actual_c": 0.0,
-    "plans": 707,
-    "fills": 0
-   },
-   {
-    "predicted_c": 0.037,
-    "actual_c": 0.0,
-    "plans": 708,
-    "fills": 0
+    "predicted_c": 0.013,
+    "actual_c": -0.055,
+    "plans": 584,
+    "fills": 1
    }
   ],
   "plans_in_skip_groups": 0,
   "skip_groups_actual_usd": 0
  },
- "orders_pulled_hedge_moved": 0,
+ "orders_pulled_hedge_moved": 2,
  "notable_fills": [
   {
-   "player_or_game": "Konata Mumpfield",
-   "market": "rec_yds",
-   "sport": "nfl",
+   "player_or_game": "Noah Clowney",
+   "market": "pra",
+   "sport": "nba",
    "taken": true,
-   "status": "hedged",
-   "contracts": 5.0,
-   "value_usd": 0.03
+   "status": "PARTIAL",
+   "contracts": 7.0,
+   "value_usd": -2.24
   },
   {
-   "player_or_game": "Konata Mumpfield",
-   "market": "rec_yds",
-   "sport": "nfl",
+   "player_or_game": "Cole Hutson",
+   "market": "points",
+   "sport": "nhl",
    "taken": true,
-   "status": "hedged",
-   "contracts": 5.0,
-   "value_usd": 0.03
+   "status": "PARTIAL",
+   "contracts": 6.0,
+   "value_usd": 0.09
+  },
+  {
+   "player_or_game": "Noah Clowney",
+   "market": "pra",
+   "sport": "nba",
+   "taken": true,
+   "status": "PARTIAL",
+   "contracts": 7.0,
+   "value_usd": -2.24
+  },
+  {
+   "player_or_game": "Cole Hutson",
+   "market": "points",
+   "sport": "nhl",
+   "taken": true,
+   "status": "PARTIAL",
+   "contracts": 6.0,
+   "value_usd": 0.09
   }
  ],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
