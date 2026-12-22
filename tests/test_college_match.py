@@ -107,5 +107,18 @@ class Players(unittest.TestCase):
         self.assertEqual(len(C.player_guard(rows)), 2)
 
 
+class EuroLeague(unittest.TestCase):
+    def test_matched_by_name_not_code(self):
+        # Kalshi PAR is Paris, Polymarket US par is Partizan: codes must not decide the game
+        k = C.Game("eurolg", "2026-12-23", {C.team_key("eurolg", "PAR", "Paris Basketball"),
+                                             C.team_key("eurolg", "OLM", "Olimpia Milano")})
+        p = C.Game("eurolg", "2026-12-23", {C.team_key("eurolg", "prs", "Paris Basketball"),
+                                             C.team_key("eurolg", "olm", "Olimpia Milano")})
+        q = C.Game("eurolg", "2026-12-22", {C.team_key("eurolg", "par", "KK Partizan Belgrade"),
+                                             C.team_key("eurolg", "hta", "Hapoel Tel-Aviv")})
+        self.assertEqual(k.teams, p.teams)
+        self.assertNotIn("paris", q.teams)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -76,6 +76,12 @@ SPORTS = {
     "wcbb": dict(college=True, conf=T.BASKETBALL_SET, pm="wcbb", game="KXNCAAWBGAME", spread="KXNCAAWBSPREAD",
                  total="KXNCAAWBTOTAL", props={}, pm_props={}),
 }
+# EuroLeague basketball (added 2026-12-22). Settlement checked on both venues 2026-12-22: overtime counts (Polymarket US
+# says so; Kalshi settles on the winner, and basketball has no ties); a game not played within 48 h of its scheduled
+# start settles to a fair price on both. Team CODES clash between venues (Kalshi PAR = Paris, Polymarket US par =
+# Partizan), so teams are matched by their full names, which were identical on both venues for all 10 games listed.
+SPORTS["eurolg"] = dict(college=False, named=True, pm="eurolg", game="KXEUROLEAGUEGAME", spread="KXEUROLEAGUESPREAD",
+                        total="KXEUROLEAGUETOTAL", props={}, pm_props={})
 # Soccer (added 2026-12-08): full-match spreads and totals only. Both venues settle on 90 minutes plus stoppage time
 # (no extra time or penalties); a match postponed > 48 h settles to fair price on both. Moneylines are 3-way (a draw
 # is possible), so they are NOT mapped: "team wins" is not the complement of "opponent wins". Team codes differ
@@ -278,7 +284,7 @@ def player_guard(rows):
 def team_key(sport, code=None, name=None):
     if SPORTS[sport].get("soccer"):
         return (code or "").lower()
-    if SPORTS[sport]["college"]:
+    if SPORTS[sport]["college"] or SPORTS[sport].get("named"):
         return T.norm(name)
     c = (code or "").lower()
     return PRO_ALIAS.get(sport, {}).get(c, c)
@@ -473,7 +479,7 @@ def pmus_rows(sport, ts, markets):
                 if m.get("gameStartTime"):
                     SOCCER_KICKOFF[(sport, s[5], s[3], s[4])] = m["gameStartTime"]
         SOCCER_PM_GAMES[sport] = {d: sorted(v) for d, v in games.items()}
-    if cfg["college"]:
+    if cfg["college"] or cfg.get("named"):
         # moneylines listed before the listing window: fetch them by slug once per game for the team names
         missing = {(s[3], s[4], s[5]) for m, s in mine if s[3] not in names or s[4] not in names}
         for a, h, date in missing:
@@ -483,7 +489,7 @@ def pmus_rows(sport, ts, markets):
     rows = []
     for m, s in mine:
         kind, a, h, date, rest = s[1], s[3], s[4], s[5], s[6] or ""
-        if (cfg["college"] or cfg.get("soccer")) and (a not in names or h not in names):
+        if (cfg["college"] or cfg.get("soccer") or cfg.get("named")) and (a not in names or h not in names):
             continue
         if cfg.get("soccer") and kind not in ("asc", "tsc"):
             continue
