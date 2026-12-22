@@ -52,10 +52,18 @@ MIXED_GAMES = [
 KALSHI_EVENT = re.compile(r"\bKX[A-Z0-9]+-(\d\d[A-Z]{3}\d\d[A-Z0-9]+)")
 
 
+# Two players with one name on one team, paired with each other before the jersey number was kept in the pairing name
+# (2026-12-22): Kalshi's Vancouver Elias Pettersson #25 (VANEPETTERSSON25) was paired with Polymarket US's #40
+# ('elipet', the only Pettersson Polymarket US listed) and with Kalshi's #40, Dec 14 and 16. Rows naming #25 are left
+# out; #40-with-#40 rows were correct and stay.
+MIXED_PLAYERS = ["-VANEPETTERSSON25"]
+
+
 def mixed_game(row):
-    """True if the row pairs two different games: two Kalshi events, or two games of a MIXED_GAMES group."""
+    """True if the row pairs two different games (two Kalshi events, or two games of a MIXED_GAMES group) or names a
+    player in MIXED_PLAYERS."""
     text = "|".join(str(v) for v in row.values() if v)
-    if len(set(KALSHI_EVENT.findall(text))) > 1:
+    if len(set(KALSHI_EVENT.findall(text))) > 1 or any(x in text for x in MIXED_PLAYERS):
         return True
     return any(sum(any(x in text for x in ids) for ids in group) > 1 for group in MIXED_GAMES)
 

@@ -76,6 +76,32 @@ SPORTS = {
     "wcbb": dict(college=True, conf=T.BASKETBALL_SET, pm="wcbb", game="KXNCAAWBGAME", spread="KXNCAAWBSPREAD",
                  total="KXNCAAWBTOTAL", props={}, pm_props={}),
 }
+# EuroLeague basketball (added 2026-12-22). Settlement checked on both venues 2026-12-22: overtime counts (Polymarket US
+# says so; Kalshi settles on the winner, and basketball has no ties); a game not played within 48 h of its scheduled
+# start settles to a fair price on both. Team CODES clash between venues (Kalshi PAR = Paris, Polymarket US par =
+# Partizan), so teams are matched by their full names, which were identical on both venues for all 10 games listed.
+SPORTS["eurolg"] = dict(college=False, named=True, pm="eurolg", game="KXEUROLEAGUEGAME", spread="KXEUROLEAGUESPREAD",
+                        total="KXEUROLEAGUETOTAL", props={}, pm_props={})
+# MLB (added 2026-12-22, off-season: nothing listed until spring training). Both venues use the same team codes (az,
+# ath, wsh, tb...; checked on Jul/Aug/Sep 2026 games). Game lines only for now (Polymarket US props: later). Settlement
+# read 2026-12-22: Polymarket US lines include extra innings and wait up to two WEEKS for a postponed game, then settle
+# at the last-traded price; Kalshi waits 2 days, then a fair price. So a postponement can break the hedge (the two
+# settlement prices needn't add to $1); live_games stops on a moved game anyway. Doubleheaders: two
+# Kalshi games on one date key, so game_guard drops both (safe; start-time matching would recover them).
+SPORTS["mlb"] = dict(college=False, pm="mlb", game="KXMLBGAME", spread="KXMLBSPREAD", total="KXMLBTOTAL",
+                     props={}, pm_props={})
+# Tennis and UFC (added 2026-12-22): moneyline only, matched by both players' full names (named=True). Settlement read
+# 2026-12-22. Tennis: a walkover or cancellation before the first point settles to a fair price on both, a retirement to
+# the official winner on both; Polymarket US waits two weeks for a postponed match. UFC: a draw or no contest pays
+# $0.50 on both (so the two sides still add up to $1); a fight cancelled or not held in time settles to a fair price.
+# Start times of tennis matches are estimates (order of play), so live_games' one-hour start check needs a look before
+# tennis is ever traded for real.
+SPORTS["atp"] = dict(college=False, named=True, pm="atp", game=("KXATPMATCH", "KXATPCHALLENGERMATCH"), spread=None,
+                     total=None, props={}, pm_props={})
+SPORTS["wta"] = dict(college=False, named=True, pm="wta", game=("KXWTAMATCH", "KXWTACHALLENGERMATCH"), spread=None,
+                     total=None, props={}, pm_props={})
+SPORTS["ufc"] = dict(college=False, named=True, pm="ufc", game="KXUFCFIGHT", spread=None, total=None, props={},
+                     pm_props={})
 # Soccer (added 2026-12-08): full-match spreads and totals only. Both venues settle on 90 minutes plus stoppage time
 # (no extra time or penalties); a match postponed > 48 h settles to fair price on both. Moneylines are 3-way (a draw
 # is possible), so they are NOT mapped: "team wins" is not the complement of "opponent wins". Team codes differ
@@ -135,6 +161,48 @@ def soccer_match(sport, date, kcodes):
             if ok and s1 + s2 > best_sc:
                 best, best_sc = {c1: x, c2: y}, s1 + s2
     return best
+
+
+# Named sports (EuroLeague, tennis, UFC): Polymarket US games per date with the competitors' names, filled by pmus_rows
+# before kalshi_rows runs: {sport: {date: [((code, name), (code, name)), ...]}}
+NAMED_PM_GAMES = {}
+
+
+def same_person(a, b):
+    """Two normalized names for the same competitor. Kalshi often uses full legal names ('alex sandro silva pereira' vs
+    'alex pereira', 'roque conceicao moreira junior' vs 'roque conceicao') and longer first names ('christopher' vs
+    'chris'). Accepted: equal; one name's words all inside the other's (2+ words, first words equal); or same last word
+    and one first name starting with the other (3+ letters)."""
+    ta, tb = a.split(), b.split()
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    short, long_ = sorted((ta, tb), key=len)
+    if len(short) >= 2 and short[0] == long_[0] and set(short) <= set(long_):
+        return True
+    fa, fb = ta[0], tb[0]
+    return ta[-1] == tb[-1] and min(len(fa), len(fb)) >= 3 and (fa.startswith(fb) or fb.startswith(fa))
+
+
+def named_match(sport, date, kcodes):
+    """(Polymarket US date, {Kalshi code: Polymarket US competitor key}) for one Kalshi game of a named sport, or None.
+    BOTH competitors must match one Polymarket US game, on the same date or a day either side (the venues date some
+    tennis matches a day apart); more than one candidate game means it can't be told apart, so None."""
+    from datetime import date as D, timedelta as TD
+    (c1, n1), (c2, n2) = kcodes.items()
+    k1, k2 = T.norm(n1), T.norm(n2)
+    d0 = D.fromisoformat(date)
+    found = []
+    for dd in (d0, d0 - TD(days=1), d0 + TD(days=1)):
+        for (pa, na), (pb, nb) in NAMED_PM_GAMES.get(sport, {}).get(dd.isoformat(), []):
+            a, b = T.norm(na), T.norm(nb)
+            for x, y in ((a, b), (b, a)):
+                if same_person(k1, x) and same_person(k2, y):
+                    found.append((dd.isoformat(), {c1: x, c2: y}))
+    if len({(d, tuple(sorted(m.items()))) for d, m in found}) != 1:
+        return None  # no match, two games, or both ways round in one game (same surname, prefix first names): unclear
+    return found[0]
 
 
 # Pro team codes normalized to Kalshi's (lowercase). Extend if the summary reports games on only one venue.
@@ -246,10 +314,39 @@ def game_guard(rows):
     return [r for r in rows if (r["sport"], r["game_date"], r["teams"]) not in bad]
 
 
+def player_id(r):
+    """The venue's own id for a prop row's player: Kalshi KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON25-1 -> VANEPETTERSSON25,
+    Polymarket US astatc-nhl-van-sj-2026-12-14-goals-elipet-gte1 -> elipet."""
+    if r["venue"] == "kalshi":
+        parts = r["market_id"].split("-")
+        return parts[2] if len(parts) > 3 else r["market_id"]
+    m = re.match(r".*-([a-z0-9]+)-gte\d+$", r["market_id"])
+    return m[1] if m else r["market_id"]
+
+
+def player_guard(rows):
+    """Drop props whose player can't be told apart. Props are paired by game + find_arbs.player_key (name, plus the
+    jersey number when a venue gives one). Before 2026-12-22 the number was dropped, so Kalshi's Elias Pettersson #25
+    was paired with Polymarket US's #40 (Vancouver, Dec 14 and 16). If one pairing name still covers more than one
+    player id on a venue (two namesakes and no numbers), that name's props in that game are dropped on both venues."""
+    import find_arbs
+    ids = {}
+    for r in rows:
+        if r.get("player"):
+            k = (r["sport"], r["game_date"], r["teams"], find_arbs.player_key(r["player"]))
+            ids.setdefault(k, {}).setdefault(r["venue"], set()).add(player_id(r))
+    bad = {k for k, by in ids.items() if any(len(v) > 1 for v in by.values())}
+    for k in sorted(bad):
+        print(f"WARN players: {k[3]!r} is more than one player in {k[2]} on {k[1]} ({k[0]}): ids {ids.get(k)}; "
+              f"not trading their props", file=sys.stderr)
+    return [r for r in rows if not (r.get("player") and (r["sport"], r["game_date"], r["teams"],
+                                                         find_arbs.player_key(r["player"])) in bad)]
+
+
 def team_key(sport, code=None, name=None):
     if SPORTS[sport].get("soccer"):
         return (code or "").lower()
-    if SPORTS[sport]["college"]:
+    if SPORTS[sport]["college"] or SPORTS[sport].get("named"):
         return T.norm(name)
     c = (code or "").lower()
     return PRO_ALIAS.get(sport, {}).get(c, c)
@@ -275,7 +372,8 @@ def kalshi_markets(series):
 
 def kalshi_rows(sport, ts):
     cfg = SPORTS[sport]
-    games, mk, kickoff = {}, kalshi_markets(cfg["game"]), {}
+    series = cfg["game"] if isinstance(cfg["game"], (list, tuple)) else [cfg["game"]]
+    games, mk, kickoff = {}, [m for s in series for m in kalshi_markets(s)], {}
     # game markets name both teams: KXNCAAFGAME-26NOV21LSUTENN-TENN (yes_sub_title "Tennessee")
     by_event = {}
     for m in mk:
@@ -288,7 +386,12 @@ def kalshi_rows(sport, ts):
         if len(codes) != 2 or not d:
             continue
         date = f"20{d[1]}-{MONTHS[d[2]]:02d}-{d[3]}"
-        if cfg.get("soccer"):
+        if cfg.get("named"):
+            hit = named_match(sport, date, codes)
+            if not hit:
+                continue  # not surely the same game on Polymarket US: skip
+            date, keys = hit
+        elif cfg.get("soccer"):
             keys = soccer_match(sport, date, codes)
             if not keys:
                 continue
@@ -320,6 +423,8 @@ def kalshi_rows(sport, ts):
             g, keys = games[seg]
             rows.append(set_margin(base(m, g, "margin"), g.canon, keys[code], 0.0))
     for series, mtype in [(cfg["spread"], "margin"), (cfg["total"], "totals")] + list(cfg["props"].items()):
+        if not series:
+            continue  # tennis and UFC: moneyline only
         for m in kalshi_markets(series):
             parts = m["ticker"].split("-")
             if len(parts) < 3 or parts[1] not in games:
@@ -444,17 +549,23 @@ def pmus_rows(sport, ts, markets):
                 if m.get("gameStartTime"):
                     SOCCER_KICKOFF[(sport, s[5], s[3], s[4])] = m["gameStartTime"]
         SOCCER_PM_GAMES[sport] = {d: sorted(v) for d, v in games.items()}
-    if cfg["college"]:
+    if cfg["college"] or cfg.get("named"):
         # moneylines listed before the listing window: fetch them by slug once per game for the team names
         missing = {(s[3], s[4], s[5]) for m, s in mine if s[3] not in names or s[4] not in names}
         for a, h, date in missing:
             d = get(f"{PMUS}/v1/market/slug/aec-{cfg['pm']}-{a}-{h}-{date}", retries=1) or {}
             for code, side in zip((a, h), (d.get("market") or d).get("marketSides") or []):
                 names[code] = (side.get("team") or {}).get("name") or code
+    if cfg.get("named"):
+        games = {}
+        for m, s in mine:
+            if s[3] in names and s[4] in names:
+                games.setdefault(s[5], set()).add(((s[3], names[s[3]]), (s[4], names[s[4]])))
+        NAMED_PM_GAMES[sport] = {d: sorted(v) for d, v in games.items()}
     rows = []
     for m, s in mine:
         kind, a, h, date, rest = s[1], s[3], s[4], s[5], s[6] or ""
-        if (cfg["college"] or cfg.get("soccer")) and (a not in names or h not in names):
+        if (cfg["college"] or cfg.get("soccer") or cfg.get("named")) and (a not in names or h not in names):
             continue
         if cfg.get("soccer") and kind not in ("asc", "tsc"):
             continue
@@ -518,7 +629,7 @@ def main():
     for sp in sports:
         pm_rows = pmus_rows(sp, ts, pm_all)  # first: soccer matching needs the Polymarket US games
         rows += kalshi_rows(sp, ts) + pm_rows
-    rows = game_guard(rows)
+    rows = player_guard(game_guard(rows))
     cutoff = now + timedelta(hours=a.horizon_hours)
 
     def soon(r):

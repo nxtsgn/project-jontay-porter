@@ -72,5 +72,99 @@ class Guard(unittest.TestCase):
         self.assertEqual(len(C.game_guard(self.rows())), 4)
 
 
+class Players(unittest.TestCase):
+    """Two players with one name on one game must not be paired (Vancouver's Elias Petterssons, 2026-12-14)."""
+
+    def prop(self, venue, mid, player, teams="sj|van"):
+        return {"venue": venue, "sport": "nhl", "game_date": "2026-12-14", "teams": teams, "market_id": mid,
+                "player": player, "market_type": "goals"}
+
+    def test_namesakes_dropped_others_kept(self):
+        rows = [self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON25-1", "Elias Pettersson"),
+                self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON40-1", "Elias Pettersson"),
+                self.prop("polymarket_us", "astatc-nhl-van-sj-2026-12-14-goals-elipet-gte1", "Elias Pettersson"),
+                self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANQHUGHES43-1", "Quinn Hughes"),
+                self.prop("kalshi", "KXNHLPTS-26DEC14VANSJ-VANQHUGHES43-1", "Quinn Hughes"),
+                self.prop("polymarket_us", "astatc-nhl-van-sj-2026-12-14-pts-quihug-gte1", "Quinn Hughes"),
+                dict(self.prop("kalshi", "KXNHLTOTAL-26DEC14VANSJ-6", ""), market_type="totals")]
+        out = C.player_guard(rows)
+        self.assertEqual([r["player"] for r in out], ["Quinn Hughes"] * 3 + [""])
+
+    def test_jersey_numbers_pair_like_with_like(self):
+        import find_arbs
+        rows = [self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON25-1", "Elias Pettersson (#25)"),
+                self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON40-1", "Elias Pettersson (#40)"),
+                self.prop("polymarket_us", "astatc-nhl-van-sj-2026-12-14-goals-elipet-gte1", "Elias Pettersson (#40)")]
+        self.assertEqual(len(C.player_guard(rows)), 3)  # told apart by number: nothing dropped
+        keys = {find_arbs.player_key(r["player"]) for r in rows}
+        self.assertEqual(keys, {"eliaspettersson#25", "eliaspettersson#40"})
+        self.assertEqual(find_arbs.player_key("Elias Pettersson"), "eliaspettersson")  # unnumbered never meets #40
+        self.assertEqual(find_arbs.player_key("LeBron James Jr."), find_arbs.norm_name("LeBron James Jr."))
+
+    def test_same_name_other_game_is_separate(self):
+        rows = [self.prop("kalshi", "KXNBAPTS-26DEC14AAABBB-AAAJSMITH1-5", "John Smith", teams="aaa|bbb"),
+                self.prop("kalshi", "KXNBAPTS-26DEC14CCCDDD-CCCJSMITH2-5", "John Smith", teams="ccc|ddd")]
+        self.assertEqual(len(C.player_guard(rows)), 2)
+
+
+class EuroLeague(unittest.TestCase):
+    def test_matched_by_name_not_code(self):
+        # Kalshi PAR is Paris, Polymarket US par is Partizan: codes must not decide the game
+        k = C.Game("eurolg", "2026-12-23", {C.team_key("eurolg", "PAR", "Paris Basketball"),
+                                             C.team_key("eurolg", "OLM", "Olimpia Milano")})
+        p = C.Game("eurolg", "2026-12-23", {C.team_key("eurolg", "prs", "Paris Basketball"),
+                                             C.team_key("eurolg", "olm", "Olimpia Milano")})
+        q = C.Game("eurolg", "2026-12-22", {C.team_key("eurolg", "par", "KK Partizan Belgrade"),
+                                             C.team_key("eurolg", "hta", "Hapoel Tel-Aviv")})
+        self.assertEqual(k.teams, p.teams)
+        self.assertNotIn("paris", q.teams)
+
+
+class PaperOnlySports(unittest.TestCase):
+    def test_tradeable_sports_rank_first(self):
+        import find_arbs
+        find_arbs._LIVE_SPORTS = {"nba"}
+        try:
+            cands = [{"sport": "eurolg", "e": 0.09}, {"sport": "nba", "e": 0.02}, {"sport": "nba", "e": 0.05}]
+            out = sorted(cands, key=lambda o: find_arbs.rank(o, o["e"]))
+            self.assertEqual([(o["sport"], o["e"]) for o in out], [("nba", 0.05), ("nba", 0.02), ("eurolg", 0.09)])
+        finally:
+            find_arbs._LIVE_SPORTS = None
+        self.assertTrue(find_arbs.live_sport("nba"))
+        self.assertFalse(find_arbs.live_sport("eurolg"))
+
+
+class NamedSports(unittest.TestCase):
+    """Tennis / UFC / EuroLeague: both competitors must match one Polymarket US game (real names, Dec 2026)."""
+
+    def setUp(self):
+        C.NAMED_PM_GAMES["ufc"] = {"2026-12-12": [(("alexper", "Alex Pereira"), ("serpav", "Sergei Pavlovich")),
+                                                  (("juntaf", "Junior Tafa"), ("quepas", "Quentin Pasley")),
+                                                  (("chahoo", "Chase Hooper"), ("chrpad", "Chris Padilla"))]}
+
+    def test_people(self):
+        for a, b in (("alex sandro silva pereira", "alex pereira"), ("roque conceicao moreira junior", "roque conceicao"),
+                     ("christopher nicolas padilla", "chris padilla"), ("brandon carrillo moreno", "brandon moreno")):
+            self.assertTrue(C.same_person(a, b), (a, b))
+        for a, b in (("junior tafa", "pascall saumani milo"), ("alex pereira", "alex perez"), ("ali", "ali khan"),
+                     ("mark smith", "mary smith")):
+            self.assertFalse(C.same_person(a, b), (a, b))
+
+    def test_both_must_match(self):
+        hit = C.named_match("ufc", "2026-12-12", {"PER": "Alex Sandro Silva Pereira", "PAV": "Sergei Pavlovich"})
+        self.assertEqual(hit, ("2026-12-12", {"PER": "alex pereira", "PAV": "sergei pavlovich"}))
+        # Kalshi's replacement opponent: Pasley matches, Milo doesn't -> not paired
+        self.assertIsNone(C.named_match("ufc", "2026-12-12", {"MIL": "Pascall Saumani Milo", "PAS": "Quentin Pasley"}))
+
+    def test_a_day_apart_and_ambiguity(self):
+        self.assertEqual(C.named_match("ufc", "2026-12-13", {"HOO": "Chase Hooper", "PAD": "Christopher Nicolas Padilla"})[0],
+                         "2026-12-12")
+        C.NAMED_PM_GAMES["ufc"]["2026-12-13"] = [(("chahoo", "Chase Hooper"), ("chrpad", "Chris Padilla"))]
+        self.assertIsNone(C.named_match("ufc", "2026-12-13", {"HOO": "Chase Hooper", "PAD": "Chris Padilla"}))
+        # both ways round fit (same surname, one first name a prefix of the other): never guess the orientation
+        C.NAMED_PM_GAMES["ufc"]["2026-12-20"] = [(("alesmi", "Alexander Smith"), ("alxsmi", "Alex Smith"))]
+        self.assertIsNone(C.named_match("ufc", "2026-12-20", {"ASM": "Alex Smith", "ALS": "Alexander Smith"}))
+
+
 if __name__ == "__main__":
     unittest.main()
