@@ -52,10 +52,11 @@ MIXED_GAMES = [
 KALSHI_EVENT = re.compile(r"\bKX[A-Z0-9]+-(\d\d[A-Z]{3}\d\d[A-Z0-9]+)")
 
 
-# Two players with one name on one team, paired with each other (collect_prices.player_guard now prevents it): Vancouver's
-# Elias Pettersson #25 and #40 (NHL games Dec 14 and Dec 16 in the logs). Any prop row naming them, on either venue,
-# is left out: Polymarket US's id 'elipet' can't tell them apart.
-MIXED_PLAYERS = ["-VANEPETTERSSON", "-elipet-"]
+# Two players with one name on one team, paired with each other before the jersey number was kept in the pairing name
+# (2026-12-22): Kalshi's Vancouver Elias Pettersson #25 (VANEPETTERSSON25) was paired with Polymarket US's #40
+# ('elipet', the only Pettersson Polymarket US listed) and with Kalshi's #40, Dec 14 and 16. Rows naming #25 are left
+# out; #40-with-#40 rows were correct and stay.
+MIXED_PLAYERS = ["-VANEPETTERSSON25"]
 
 
 def mixed_game(row):

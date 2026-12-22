@@ -56,6 +56,14 @@ def norm_name(n):
     return re.sub(r"[^a-z]", "", n)
 
 
+def player_key(n):
+    """The name props are paired on: norm_name plus the jersey number when a venue gives one. Both venues add "(#NN)"
+    only when two players share a name (Vancouver's Elias Pettersson #25 and #40), so #40 pairs only with #40, and a
+    numbered name never pairs with an unnumbered one (we couldn't tell which player that is)."""
+    m = re.search(r"\(#\s*(\d+)\)", n or "")
+    return norm_name(n) + (f"#{m[1]}" if m else "")
+
+
 def fee(venue, coef, price, contracts):
     """Total taker fee in dollars for one order."""
     raw = coef * contracts * price * (1 - price)
@@ -95,7 +103,7 @@ def groups(rows, ts, max_spread):
     for r in rows:
         if (r.get("event_time") or "9999") <= ts or not usable(r, max_spread) or f(r["line"]) is None:
             continue  # game already started, or unusable quote
-        key = (r.get("sport") or "nba", r["game_date"], r["teams"], r["market_type"], norm_name(r["player"]))
+        key = (r.get("sport") or "nba", r["game_date"], r["teams"], r["market_type"], player_key(r["player"]))
         g.setdefault(key, []).append(r)
     return g
 

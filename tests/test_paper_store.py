@@ -61,11 +61,11 @@ class MixedGames(unittest.TestCase):
         soccer = {"rest_id": "KXLALIGATOTAL-26DEC13RMAOSA-3", "hedge_id": "tsc-lal-atm-val-2026-12-13-2pt5"}
         soccer_ok = {"rest_id": "KXLALIGATOTAL-26DEC13ATMVCF-3", "hedge_id": "tsc-lal-atm-val-2026-12-13-2pt5"}
         self.assertEqual([ps.mixed_game(soccer), ps.mixed_game(soccer_ok)], [True, False])
-        petterssons = {"rest_id": "KXNHLGOAL-26DEC16VANANA-VANEPETTERSSON25-1",
-                       "hedge_id": "astatc-nhl-van-ana-2026-12-16-goals-elipet-gte1"}
-        other_prop = {"rest_id": "KXNHLGOAL-26DEC16VANANA-VANQHUGHES43-1",
-                      "hedge_id": "astatc-nhl-van-ana-2026-12-16-goals-quihug-gte1"}
-        self.assertEqual([ps.mixed_game(petterssons), ps.mixed_game(other_prop)], [True, False])
+        wrong = {"rest_id": "KXNHLGOAL-26DEC16VANANA-VANEPETTERSSON25-1",
+                 "hedge_id": "astatc-nhl-van-ana-2026-12-16-goals-elipet-gte1"}  # #25 with Polymarket US's #40
+        right = {"rest_id": "KXNHLGOAL-26DEC16VANANA-VANEPETTERSSON40-1",
+                 "hedge_id": "astatc-nhl-van-ana-2026-12-16-goals-elipet-gte1"}
+        self.assertEqual([ps.mixed_game(wrong), ps.mixed_game(right)], [True, False])
 
     def test_ledger_keeps_mixed_rows(self):
         """Practice trades really taken stay, losses included; the trader rewrites this file from what it reads."""

@@ -90,10 +90,16 @@ class Players(unittest.TestCase):
         out = C.player_guard(rows)
         self.assertEqual([r["player"] for r in out], ["Quinn Hughes"] * 3 + [""])
 
-    def test_kalshi_jersey_number_means_a_clash(self):
+    def test_jersey_numbers_pair_like_with_like(self):
+        import find_arbs
         rows = [self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON25-1", "Elias Pettersson (#25)"),
-                self.prop("polymarket_us", "astatc-nhl-van-sj-2026-12-14-goals-elipet-gte1", "Elias Pettersson")]
-        self.assertEqual(C.player_guard(rows), [])
+                self.prop("kalshi", "KXNHLGOAL-26DEC14VANSJ-VANEPETTERSSON40-1", "Elias Pettersson (#40)"),
+                self.prop("polymarket_us", "astatc-nhl-van-sj-2026-12-14-goals-elipet-gte1", "Elias Pettersson (#40)")]
+        self.assertEqual(len(C.player_guard(rows)), 3)  # told apart by number: nothing dropped
+        keys = {find_arbs.player_key(r["player"]) for r in rows}
+        self.assertEqual(keys, {"eliaspettersson#25", "eliaspettersson#40"})
+        self.assertEqual(find_arbs.player_key("Elias Pettersson"), "eliaspettersson")  # unnumbered never meets #40
+        self.assertEqual(find_arbs.player_key("LeBron James Jr."), find_arbs.norm_name("LeBron James Jr."))
 
     def test_same_name_other_game_is_separate(self):
         rows = [self.prop("kalshi", "KXNBAPTS-26DEC14AAABBB-AAAJSMITH1-5", "John Smith", teams="aaa|bbb"),

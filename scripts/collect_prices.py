@@ -257,26 +257,22 @@ def player_id(r):
 
 
 def player_guard(rows):
-    """Drop props whose player can't be told apart. Rows are paired by game + normalized name, so two players with one
-    name on a game were paired with each other: Kalshi's Elias Pettersson #25 with Polymarket US's #40 (Vancouver,
-    2026-12-14 and 16), because the pairing name drops the "(#NN)". A name with more than one player id on a venue, or
-    a name carrying a jersey number on either venue (they add one only when names clash), drops every prop of that name
-    in that game on both venues."""
+    """Drop props whose player can't be told apart. Props are paired by game + find_arbs.player_key (name, plus the
+    jersey number when a venue gives one). Before 2026-12-22 the number was dropped, so Kalshi's Elias Pettersson #25
+    was paired with Polymarket US's #40 (Vancouver, Dec 14 and 16). If one pairing name still covers more than one
+    player id on a venue (two namesakes and no numbers), that name's props in that game are dropped on both venues."""
     import find_arbs
-    ids, bad = {}, set()
+    ids = {}
     for r in rows:
-        if not r.get("player"):
-            continue
-        k = (r["sport"], r["game_date"], r["teams"], find_arbs.norm_name(r["player"]))
-        ids.setdefault(k, {}).setdefault(r["venue"], set()).add(player_id(r))
-        if "(#" in r["player"]:
-            bad.add(k)
-    bad |= {k for k, by in ids.items() if any(len(v) > 1 for v in by.values())}
+        if r.get("player"):
+            k = (r["sport"], r["game_date"], r["teams"], find_arbs.player_key(r["player"]))
+            ids.setdefault(k, {}).setdefault(r["venue"], set()).add(player_id(r))
+    bad = {k for k, by in ids.items() if any(len(v) > 1 for v in by.values())}
     for k in sorted(bad):
-        print(f"WARN players: two players named {k[3]!r} in {k[2]} on {k[1]} ({k[0]}): ids {ids.get(k)}; "
+        print(f"WARN players: {k[3]!r} is more than one player in {k[2]} on {k[1]} ({k[0]}): ids {ids.get(k)}; "
               f"not trading their props", file=sys.stderr)
     return [r for r in rows if not (r.get("player") and (r["sport"], r["game_date"], r["teams"],
-                                                         find_arbs.norm_name(r["player"])) in bad)]
+                                                         find_arbs.player_key(r["player"])) in bad)]
 
 
 def team_key(sport, code=None, name=None):
