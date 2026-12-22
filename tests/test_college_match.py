@@ -134,5 +134,34 @@ class PaperOnlySports(unittest.TestCase):
         self.assertFalse(find_arbs.live_sport("eurolg"))
 
 
+class NamedSports(unittest.TestCase):
+    """Tennis / UFC / EuroLeague: both competitors must match one Polymarket US game (real names, Dec 2026)."""
+
+    def setUp(self):
+        C.NAMED_PM_GAMES["ufc"] = {"2026-12-12": [(("alexper", "Alex Pereira"), ("serpav", "Sergei Pavlovich")),
+                                                  (("juntaf", "Junior Tafa"), ("quepas", "Quentin Pasley")),
+                                                  (("chahoo", "Chase Hooper"), ("chrpad", "Chris Padilla"))]}
+
+    def test_people(self):
+        for a, b in (("alex sandro silva pereira", "alex pereira"), ("roque conceicao moreira junior", "roque conceicao"),
+                     ("christopher nicolas padilla", "chris padilla"), ("brandon carrillo moreno", "brandon moreno")):
+            self.assertTrue(C.same_person(a, b), (a, b))
+        for a, b in (("junior tafa", "pascall saumani milo"), ("alex pereira", "alex perez"), ("ali", "ali khan"),
+                     ("mark smith", "mary smith")):
+            self.assertFalse(C.same_person(a, b), (a, b))
+
+    def test_both_must_match(self):
+        hit = C.named_match("ufc", "2026-12-12", {"PER": "Alex Sandro Silva Pereira", "PAV": "Sergei Pavlovich"})
+        self.assertEqual(hit, ("2026-12-12", {"PER": "alex pereira", "PAV": "sergei pavlovich"}))
+        # Kalshi's replacement opponent: Pasley matches, Milo doesn't -> not paired
+        self.assertIsNone(C.named_match("ufc", "2026-12-12", {"MIL": "Pascall Saumani Milo", "PAS": "Quentin Pasley"}))
+
+    def test_a_day_apart_and_ambiguity(self):
+        self.assertEqual(C.named_match("ufc", "2026-12-13", {"HOO": "Chase Hooper", "PAD": "Christopher Nicolas Padilla"})[0],
+                         "2026-12-12")
+        C.NAMED_PM_GAMES["ufc"]["2026-12-13"] = [(("chahoo", "Chase Hooper"), ("chrpad", "Chris Padilla"))]
+        self.assertIsNone(C.named_match("ufc", "2026-12-13", {"HOO": "Chase Hooper", "PAD": "Chris Padilla"}))
+
+
 if __name__ == "__main__":
     unittest.main()
