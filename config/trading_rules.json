@@ -43,6 +43,8 @@
     "max_open_per_game": 2,
     "max_unhedged_exposure": 5.0,
     "max_unhedged_seconds": 15,
+    "small_unhedged_usd": 1.0,
+    "_small_unhedged_note": "2026-12-23 (Nii: build the fix): a fill still unhedged after max_unhedged_seconds stops the bot only if everything unhedged together cost $1 or more. Below that (Coulibaly 0.30 contracts, 10c, stopped the bot on Dec 23) it is logged, retried every 10 min until the game starts, and counts toward max_unhedged_exposure",
     "max_prop_hedges_open": 4,
     "max_cost_per_prop_leg": 5.0
   },
