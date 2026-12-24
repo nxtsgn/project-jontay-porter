@@ -42,6 +42,8 @@ class FakeGames:
 
 def rules():
     r = json.loads((Path(__file__).resolve().parent.parent / "config" / "trading_rules.json").read_text())
+    # the cap tests check the mechanism with small limits (the live config has used 1000 since 2026-12-24)
+    r["portfolio"].update(max_open_hedges=12, max_open_per_game=2, max_prop_hedges_open=4)
     return r
 
 
@@ -902,6 +904,15 @@ def markets(game, n, kind="asc"):
 
 class Caps(Base):
     """12 hedges in total, 2 per game, 4 props: waiting orders, fills and real positions all count."""
+
+    def test_live_config_sizes_like_paper(self):
+        # Nii 2026-12-24: $25 per side on every trade, no practical count limits; loss stops unchanged
+        r = json.loads((Path(__file__).resolve().parent.parent / "config" / "trading_rules.json").read_text())
+        self.assertEqual(r["per_hedge"]["max_cost_per_leg"], 25.0)
+        self.assertEqual(r["portfolio"]["max_cost_per_prop_leg"], 25.0)
+        self.assertGreaterEqual(min(r["portfolio"][k] for k in ("max_open_hedges", "max_open_per_game", "max_prop_hedges_open")), 1000)
+        self.assertEqual((r["loss_limits"]["daily_loss_stop"], r["loss_limits"]["total_drawdown_kill"]), (5.0, 15.0))
+        self.assertEqual(r["portfolio"]["max_unhedged_exposure"], 5.0)
 
     def resting(self):
         return sorted(b["ticker"] for b in self.k.orders.values())

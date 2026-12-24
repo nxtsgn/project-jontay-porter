@@ -23,8 +23,8 @@
   },
 
   "per_hedge": {
-    "max_cost_per_leg": 10.0,
-    "max_contracts": 50,
+    "max_cost_per_leg": 25.0,
+    "max_contracts": 2500,
     "min_contracts": 3,
     "min_net_edge_taker_cents": 1.0,
     "min_net_edge_maker_cents": 2.0,
@@ -38,15 +38,16 @@
   },
 
   "portfolio": {
+    "_2026_12_24_note": "Nii 2026-12-24: live bot sized more like paper. Per side $10 (props $5) -> $25 on every trade; count limits (open hedges 12, per game 2, props 4) effectively removed (1000); max_contracts 50 -> 2500 so the $25 cap, Polymarket US depth and cash decide size. Loss stops ($5 daily, $15 total), unhedged limits ($5 cap, 15 s kill over $1), bankroll per venue and allowed sports unchanged. One fill that can't be hedged can lose up to ~$25, more than the stops, which act afterwards",
     "_2026_12_08_note": "loosened for practice (user approved 2026-12-08): open hedges 6->12, prop hedges 2->4, max contracts 25->50, hedge depth multiple 2->1.5 (order up to 2/3 of the profitable hedge depth). Dollar caps, unhedged limits and loss limits unchanged",
-    "max_open_hedges": 12,
-    "max_open_per_game": 2,
+    "max_open_hedges": 1000,
+    "max_open_per_game": 1000,
     "max_unhedged_exposure": 5.0,
     "max_unhedged_seconds": 15,
     "small_unhedged_usd": 1.0,
     "_small_unhedged_note": "2026-12-23 (Nii: build the fix): a fill still unhedged after max_unhedged_seconds stops the bot only if everything unhedged together cost $1 or more. Below that (Coulibaly 0.30 contracts, 10c, stopped the bot on Dec 23) it is logged, retried every 10 min until 10 min before the start, and counts toward max_unhedged_exposure while retried (counted as a loss in results until settled)",
-    "max_prop_hedges_open": 4,
-    "max_cost_per_prop_leg": 5.0
+    "max_prop_hedges_open": 1000,
+    "max_cost_per_prop_leg": 25.0
   },
 
   "loss_limits": {
