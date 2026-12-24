@@ -265,7 +265,7 @@ class Hedging(Base):
         self.r.sync()
         oid = next(iter(self.k.orders))
         self.p.fill_ratio = 0.5
-        self.fill(oid, 4)
+        self.fill(oid, 6)  # 3 left at 0.40 = $1.20: over small_unhedged_usd, so it still stops the bot
         self.r.poll_fills()
         self.assertEqual(len(self.r.pending), 1)
         self.p.fill_ratio = 0.0
@@ -483,6 +483,70 @@ class Fast(Base):
         self.src = plan_rows(n=3)
         self.r.sync()
         self.assertEqual(self.k.n, 1)
+
+    def test_small_leftover_does_not_stop_the_bot(self):
+        # Dec 23: 0.30 contracts (10c) that couldn't be hedged stopped everything
+        self.src = plan_rows(n=1)
+        self.r.sync()
+        self.p.fill_ratio = 0.0
+        self.fill(next(iter(self.k.orders)), 2)  # $0.80 unhedged in all
+        self.r.poll_fills()
+        self.t[0] += 16
+        self.r.hedge_pending()
+        self.assertIsNone(self.r.killed)
+        self.assertEqual(self.rows("live_fills.csv")[0]["status"], "UNHEDGED")  # logged and counted in results
+        self.assertEqual(len(self.r.pending), 1)  # still retried at the same limit
+        self.assertTrue(self.r.pending[0]["small"])
+        self.assertFalse(self.r.hedging())
+        self.r.write_status()  # still shown as unhedged on the status the dashboard reads
+        self.assertEqual(json.loads((Path(self.tmp.name) / "live_status.json").read_text())["unhedged_contracts"], 2)
+        self.src = plan_rows(n=3)
+        n = self.k.n
+        self.r.sync()
+        self.assertGreater(self.k.n, n)  # new orders go out again
+        self.t[0] += 700  # its later retries don't stop the bot either
+        self.r.hedge_pending()
+        self.assertIsNone(self.r.killed)
+        self.assertTrue(all(c[2] == 0.58 for c in self.p.calls))  # never chased above the limit
+
+    def test_small_leftover_hedged_later_clears(self):
+        self.r.sync()
+        self.p.fill_ratio = 0.0
+        self.fill(next(iter(self.k.orders)), 2)
+        self.r.poll_fills()
+        self.t[0] += 16
+        self.r.hedge_pending()
+        self.p.fill_ratio = 1.0
+        self.t[0] += 11
+        self.r.hedge_pending()
+        self.assertEqual(self.r.pending, [])
+        self.assertIsNone(self.r.killed)
+
+    def test_small_leftovers_add_up_to_a_stop(self):
+        self.r.sync()
+        oid = next(iter(self.k.orders))
+        self.p.fill_ratio = 0.0
+        self.fill(oid, 2)  # $0.80
+        self.r.poll_fills()
+        self.t[0] += 16
+        self.r.hedge_pending()
+        self.assertIsNone(self.r.killed)
+        self.fill(oid, 1)  # another $0.40: $1.20 unhedged in all
+        self.r.poll_fills()
+        self.t[0] += 16
+        self.r.hedge_pending()
+        self.assertIn("unhedged", self.r.killed["reason"])
+        self.assertEqual(self.k.orders, {})
+
+    def test_without_the_setting_any_leftover_stops_the_bot(self):
+        self.r.limits["portfolio"].pop("small_unhedged_usd", None)
+        self.r.sync()
+        self.p.fill_ratio = 0.0
+        self.fill(next(iter(self.k.orders)), 1)
+        self.r.poll_fills()
+        self.t[0] += 16
+        self.r.hedge_pending()
+        self.assertIn("unhedged", self.r.killed["reason"])
 
     def test_late_remainder_is_retried_calmly(self):
         self.r.sync()

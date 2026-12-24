@@ -52,7 +52,12 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   sent an order for don't count. A market it already holds never gets a second order. If it can't read its positions, it places nothing new.
 - **Unhedged exposure** (a leg that filled but isn't hedged yet) is capped at **$5 total**, and no leg stays unhedged longer
   than **15 seconds** (2 minutes until Dec 17). Over $5, the bot cancels its waiting orders and places nothing new until the leg
-  is hedged. After 15 seconds the kill switch trips.
+  is hedged. After 15 seconds the kill switch trips, unless everything unhedged together cost **under $1** (added Dec 23,
+  after a 0.30-contract, 10¢ fill on Coulibaly stopped the bot). A leftover that small is logged as unhedged, counted as a
+  loss in the results until it settles (so the daily stop and drawdown kill still see it), retried at the same limit every
+  10 minutes until 10 minutes before the game starts, and doesn't stop new orders. The $1 is what is unhedged at the same
+  moment, not a running total: once a leftover stops being retried it no longer counts toward the $1 or the $5 cap. If the
+  unhedged total reaches $1, the kill switch trips as before. Small leftovers send no email; they show on the dashboard.
 - **Player props are riskier.** If a player is active but never plays, the two venues may settle differently. So: at most
   **4 prop hedges open** (2 until Dec 8), **$5 per leg**.
 
@@ -77,7 +82,7 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
     carries on with other games. The same applies when the two venues' start times for the game differ by more than an
     hour, since that means the order and its hedge may be on two different games (added 2026-12-21). Orders still waiting
     when a game starts are cancelled without a kill,
-  - a leg can't be hedged within 15 seconds, or
+  - a leg can't be hedged within 15 seconds (and everything unhedged cost $1 or more), or
   - a hedge fills at a worse price than its limit, which should be impossible.
 
 ## Stop alerts

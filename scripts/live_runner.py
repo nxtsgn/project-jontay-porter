@@ -995,7 +995,7 @@ class Runner:
             self.note = ""
         for key, w in new.items():
             self.tend()
-            if self.pending or self.blocked():  # hedge first; nothing new while a fill is unhedged
+            if self.hedging() or self.blocked():  # hedge first; nothing new while a fill is unhedged
                 return
             try:
                 held = self.held(strict=maybe)  # again for each order: the one before may have filled
@@ -1022,6 +1022,11 @@ class Runner:
             self.asked.add(g)
             self.sync_soon(2)
         return "" if state == "pre" else f"game {state}: {why}"
+
+    def hedging(self):
+        """A fill still being hedged, other than small leftovers already past their deadline (those are retried in the
+        background and count toward max_unhedged_exposure; they don't hold up new orders)."""
+        return any(not x.get("small") for x in self.pending)
 
     def too_close(self, o, now):
         return bool(o.get("event_time")) and epoch(o["event_time"]) - now < STOP_BEFORE_START_S
@@ -1205,13 +1210,21 @@ class Runner:
             done = x["left"] < MIN_PMUS_QTY
             late = self.clock() - x["first"] > (LATE_LOG_S if x.get("retry") else self.pf("max_unhedged_seconds", 15))
             if done or late:
+                # all that is unhedged right now, this fill included (what we paid for it is what we can lose)
+                at_risk = sum(y["left"] * y["fill_px"] for y in self.pending)
+                small = not done and at_risk < self.limits["portfolio"].get("small_unhedged_usd", 0.0)
                 self.finish(x, self.clock(), "hedged" if done else ("PARTIAL" if x["got"] else "UNHEDGED"))
                 if not done:
-                    self.kill(f"fill on {o['ticker']} still {x['left']:g} contracts unhedged after "
-                              f"{self.pf('max_unhedged_seconds', 15)} s (hedge limit {o['hedge_limit']})")
+                    if small:  # a sliver (e.g. 0.30 contracts, 10c) doesn't stop the bot; it is retried calmly
+                        print(f"{now_iso()} small unhedged: {x['left']:g} {o['ticker']} (${at_risk:.2f} unhedged in all, "
+                              f"under ${self.limits['portfolio']['small_unhedged_usd']:g}); not stopping, retrying",
+                              file=sys.stderr)
+                    else:
+                        self.kill(f"fill on {o['ticker']} still {x['left']:g} contracts unhedged after "
+                                  f"{self.pf('max_unhedged_seconds', 15)} s (hedge limit {o['hedge_limit']})")
                     # keep the remainder on the list: it is retried at the same limit until the game starts
                     if not self.too_close(o, now):
-                        self.pending.append(dict(x, first=now, got=0.0, spend=0.0, pfee=0.0, retry=True))
+                        self.pending.append(dict(x, first=now, got=0.0, spend=0.0, pfee=0.0, retry=True, small=small))
         if self.pending or self._had_pending:  # save while anything is unhedged, and once more when it clears
             self.save()
         self._had_pending = bool(self.pending)
