@@ -6,12 +6,12 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
 
 ## Money
 - **$50 on Kalshi, $50 on Polymarket US.** The bot holds back **$1 on each Kalshi exchange it trades on** for fees (a Kalshi fee on
-  a resting-order fill is at most ~11¢ at today's sizes, and Kalshi refuses an order it can't cover). It's per exchange because
+  a resting-order fill was at most ~11¢ at $10 legs; at $25 legs it can reach ~44¢, and Kalshi refuses an order it can't cover). It's per exchange because
   cash on one can't pay another's fees, so using both Exchange 0 and Exchange 3 holds back $2. Nothing is held back on Polymarket
   US: it only pays for hedges, and every waiting Kalshi order is already sized so its hedge fits in Polymarket US's free cash.
   (Until Nov 17, $10 per venue was held back.)
 - **Bets grow with the balance.** Every dollar amount in these rules (bankroll, reserve, per-leg caps, unhedged cap, loss
-  limits) and the 50-contract cap is multiplied by *equity ÷ $100*, rounded down to the nearest 10%. So at $110 every limit
+  limits) and the contract cap is multiplied by *equity ÷ $100*, rounded down to the nearest 10%. So at $110 every limit
   is 1.1× what's written here, at $150 it's 1.5×, and at $90 it shrinks to 0.9×. Two safeguards:
   - Equity only counts the live bot's **real, settled** results (paper results until Dec 17), minus any unhedged position still
     open (counted as lost). Unsettled gains and paper gains never make the bets bigger.
@@ -27,7 +27,14 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   contract is waiting (or when the order ends), because Kalshi's fee rounds up to at least 1¢ per order.
 
 ## Each trade
-- **Max $10 per leg** (one side of a hedge on one venue, per order), and at most 50 contracts (25 until Dec 8).
+- **Max $25 per leg** (one side of a hedge on one venue, per order), props included ($10, props $5, until Dec 24, 2026;
+  you chose $25 to size the live bot more like paper). The contract cap is 2,500, so in practice the $25, the hedge's depth
+  and the cash decide the size (50 contracts until Dec 24, 25 until Dec 8). **Worst cases:** one order that can't be hedged
+  can lose up to about $25 × the bet-size multiplier (up to $75 at 3×). Several orders on one game can fill one-sided at
+  the same moment (the 2-per-game limit used to stop that), so the real ceiling is the Kalshi cash on that exchange. A
+  hedged prop can still lose one leg if the player doesn't play. The loss stops below only act after a loss.
+  Each trader run still plans about $49 of Kalshi orders in all, so this means fewer, bigger orders, not more of them.
+  The same limits also apply to the paper trader's picks and the practice ledger from Dec 24.
 - **At least 3 contracts**, or the fees and effort aren't worth it.
 - **Minimum profit after fees:**
   - Taker-taker hedges (both sides bought immediately): **1¢ per contract**.
@@ -47,10 +54,12 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   (Both added Nov 16 after one-sided fills like Rashee Rice receptions, 87 contracts, and Kansas–West Virginia.)
 
 ## Across all trades
-- At most **12 hedges open** at once (6 until Dec 8), and at most **2 on the same game**. The live bot counts every market with an
+- **No practical limit on hedges open** (1,000; it was 12 in total and 2 per game until Dec 24, 6 until Dec 8). What limits it
+  is the bankroll per venue and the cash on each venue. The live bot still counts every market with an
   order waiting, a fill whose game isn't over, or a real position on either venue. Your own positions in markets it has never
   sent an order for don't count. A market it already holds never gets a second order. If it can't read its positions, it places nothing new.
-- **Unhedged exposure** (a leg that filled but isn't hedged yet) is capped at **$5 total**, and no leg stays unhedged longer
+- **Unhedged exposure** (a leg that filled but isn't hedged yet) over **$5 total** pauses new orders (a normal $25 fill is
+  over it until its hedge fills, so it's a pause trigger, not a cap), and no leg stays unhedged longer
   than **15 seconds** (2 minutes until Dec 17). Over $5, the bot cancels its waiting orders and places nothing new until the leg
   is hedged. After 15 seconds the kill switch trips, unless everything unhedged together cost **under $1** (added Dec 23,
   after a 0.30-contract, 10¢ fill on Coulibaly stopped the bot). A leftover that small is logged as unhedged, counted as a
@@ -58,8 +67,8 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   10 minutes until 10 minutes before the game starts, and doesn't stop new orders. The $1 is what is unhedged at the same
   moment, not a running total: once a leftover stops being retried it no longer counts toward the $1 or the $5 cap. If the
   unhedged total reaches $1, the kill switch trips as before. Small leftovers send no email; they show on the dashboard.
-- **Player props are riskier.** If a player is active but never plays, the two venues may settle differently. So: at most
-  **4 prop hedges open** (2 until Dec 8), **$5 per leg**.
+- **Player props are riskier.** If a player is active but never plays, the two venues may settle differently. Since Dec 24
+  there's no separate limit on props open (it was 4, at $5 per leg); they use the same $25 per-leg cap as everything else.
 
 ## Stop rules
 - **If the bot can't trust its own results:** it keeps two records of every fill (a log, and a copy in its state file). If they
