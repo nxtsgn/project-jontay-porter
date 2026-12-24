@@ -38,7 +38,7 @@
   },
 
   "portfolio": {
-    "_2026_12_24_note": "Nii 2026-12-24: live bot sized more like paper. Per side $10 (props $5) -> $25 on every trade; count limits (open hedges 12, per game 2, props 4) effectively removed (1000); max_contracts 50 -> 2500 so the $25 cap, Polymarket US depth and cash decide size. Loss stops ($5 daily, $15 total), unhedged limits ($5 cap, 15 s kill over $1), bankroll per venue and allowed sports unchanged. One fill that can't be hedged can lose up to ~$25, more than the stops, which act afterwards",
+    "_2026_12_24_note": "Nii 2026-12-24: live bot sized more like paper. Per side $10 (props $5) -> $25 on every trade; count limits (open hedges 12, per game 2, props 4) effectively removed (1000); max_contracts 50 -> 2500 so the $25 cap, Polymarket US depth and cash decide size. Loss stops ($5 daily, $15 total), unhedged limits ($5 pause trigger, 15 s kill over $1), bankroll per venue and allowed sports unchanged. Worst cases: one unhedgeable order can lose ~$25 x the bet-size multiplier (up to $75 at 3x); several orders on one game can fill one-sided together, limited only by Kalshi cash on that exchange; a hedged prop can lose one leg if the player doesn't play. The stops act only after a loss",
     "_2026_12_08_note": "loosened for practice (user approved 2026-12-08): open hedges 6->12, prop hedges 2->4, max contracts 25->50, hedge depth multiple 2->1.5 (order up to 2/3 of the profitable hedge depth). Dollar caps, unhedged limits and loss limits unchanged",
     "max_open_hedges": 1000,
     "max_open_per_game": 1000,
