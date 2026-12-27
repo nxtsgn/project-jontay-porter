@@ -88,7 +88,7 @@ def opposite(side):
 def on_kalshi_terms(r):
     """(Kalshi ticker, side) that describe an order-log row. An order resting on Polymarket US is worded by the Kalshi market that
     hedges it: we are on the other side of the hedge. (The venues' own yes/no can point opposite ways, so its own side won't do.)"""
-    m = re.search(r"hedge (KX\S+) (yes|no)", r.get("detail") or "")
+    m = re.search(r"hedge (KX\S+) (yes|no) (?:<=|no answer)", r.get("detail") or "")
     return (m[1], opposite(m[2])) if r.get("venue") == "polymarket_us" and m else (r["market"], r["side"])
 
 

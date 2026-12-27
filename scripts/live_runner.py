@@ -59,6 +59,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+if __name__ == "__main__":  # live_reverse imports this file by name: give it this module, not a second copy with its own classes
+    sys.modules["live_runner"] = sys.modules["__main__"]
 import live_games  # noqa: E402
 import live_results  # noqa: E402
 import trader  # noqa: E402
@@ -1101,6 +1103,10 @@ class Runner:
             self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0,
                            detail=f"hedge now {lv[0][0] if lv else 'empty'}: no edge")
             return
+        if lv[0][0] > w["hedge_limit"] + 1e-9:
+            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0,
+                           detail=f"hedge now {lv[0][0]}, over its limit {w['hedge_limit']}")
+            return
         w = dict(w, asked=w["count"])
         if w["count"] > w.get("base", w["count"]):  # bigger than the trader checked: the hedge's depth must allow it
             depth = sum(q for px, q in lv if self.hedge_edge(w, px) >= 0) / self.ph("min_hedge_depth_multiple", 1.5)
@@ -1118,7 +1124,7 @@ class Runner:
             oid, remaining, err = self.call(self.rest_venue, self.rest.place, self.rest_body(w, now))
         except ApiError as e:
             # no answer: the order may be resting without us knowing its id. Cancel everything; reconcile() catches a fill
-            self.log_order("place", *row, 0, detail=f"hedge {self.hedge_mkt(w)} no answer: {e}")
+            self.log_order("place", *row, 0, detail=f"hedge {self.hedge_mkt(w)} {w['hedge_raw']} no answer: {e}")
             self.lost()
             self.cancel_everything("an order got no answer", force=True)
             raise
@@ -1145,6 +1151,10 @@ class Runner:
             return f"Polymarket US buying power ${bp:.2f} < ${need:.2f} needed for hedges"
         return self.kalshi_short(w)
 
+    def promised(self):
+        """The orders whose Kalshi cash is spoken for."""
+        return list(self.resting.values())
+
     def kalshi_cost(self, o, n):
         """Kalshi cash n contracts of this order can take."""
         return n * o["px"] + kalshi_maker_fee(o["ticker"], o["px"], max(1, math.ceil(n)))
@@ -1164,7 +1174,7 @@ class Runner:
                 return f"Kalshi exchange shard unknown: {e}"
         shard = self.shards[w["ticker"]]
         cost = self.kalshi_cost
-        need = cost(w, w["count"]) + sum(cost(o, o["count"] - o["filled"]) for o in self.resting.values()
+        need = cost(w, w["count"]) + sum(cost(o, o["count"] - o["filled"]) for o in self.promised()
                                          if o.get("shard") == shard and o["count"] > o["filled"])
         cash, b = self.k_cash.get(shard, 0.0), self.limits["bankroll"]
         keep = b.get("reserve_kalshi", b.get("reserve_per_venue", 0.0))  # on each exchange: cash on another can't pay its fees
@@ -1202,8 +1212,10 @@ class Runner:
                 lv = self.hedge_levels(o)
             except Exception:  # noqa: BLE001
                 continue
-            o["edge"], o["edge_at"] = self.hedge_edge(o, lv[0][0]) if lv else -1.0, now
-            if not lv or o["edge"] < self.ph("cancel_below_edge_cents", 0.0) / 100:
+            # over its hedge limit a fill could not be hedged, however good the edge: cancel, and the next plan sets a new limit
+            ok = lv and lv[0][0] <= o["hedge_limit"] + 1e-9
+            o["edge"], o["edge_at"] = self.hedge_edge(o, lv[0][0]) if ok else -1.0, now
+            if not ok or o["edge"] < self.ph("cancel_below_edge_cents", 0.0) / 100:
                 self.cancel_one(oid, f"hedge moved to {lv[0][0] if lv else 'empty'}")
 
     # ------------------------------------------------------------------ fills and hedges
@@ -1445,6 +1457,7 @@ def main():
     ap.add_argument("--data-dir", default=os.path.expanduser("~/hedger-data"))
     ap.add_argument("--kalshi-demo", action="store_true", help="Kalshi side on the fake-money demo exchange")
     ap.add_argument("--status", action="store_true")
+    ap.add_argument("--check", action="store_true", help="build the bot as it would start, say what it is, send nothing")
     ap.add_argument("--reset", action="store_true", help="clear a kill (a person's decision)")
     ap.add_argument("--verify-pmus", metavar="SLUG")
     ap.add_argument("--kalshi-demo-smoke", action="store_true")
@@ -1481,10 +1494,14 @@ def main():
     reverse = mode == "live" and rules["allowed"].get("rest_on") == "polymarket_us"  # dry runs simulate only the Kalshi side
     if reverse:
         import live_reverse
+        k, p = live_reverse.KalshiHedge(), live_reverse.PmusRest()
         r = live_reverse.ReverseRunner(a.data_dir, k, p, mode, rules, source=live_reverse.git_source)
     else:
         r = Runner(a.data_dir, k, p, mode, rules)
     print(f"{now_iso()} live runner started in {mode.upper()} mode, resting on {r.rest_venue}" + ("" if mode == "live" else f" (live gate: {gate})"))
+    if a.check:  # built exactly as it would run, nothing sent
+        print(f"kill: {r.killed}; unhedged: {len(r.pending)}; {type(r).__name__} with {type(r.k).__name__} and {type(r.p).__name__}")
+        return
     if k.sent:  # start clean: orders left by an earlier run of this process are unknown to us (use a dedicated account)
         ok, d = k.cancel_all()
         print("cancel all resting Kalshi orders at start:", (ok, d))

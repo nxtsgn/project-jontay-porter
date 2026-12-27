@@ -26,7 +26,7 @@ from live_runner import ApiError, Runner, now_iso, signed
 
 MIN_HEDGE = 1.0  # contracts
 WATCH_S = 0.4
-LOOKUP_AFTER_S = 1.0  # a hedge whose reply was lost counts as "never arrived" only if Kalshi doesn't list it this long after
+LOOKUP_AFTER_S = 2.0  # a hedge whose reply was lost counts as "never arrived" only if Kalshi doesn't list it this long after
 RECANCEL_S = 10  # an order still open this long after its cancel is cancelled again
 FINAL = {"ORDER_STATE_FILLED", "ORDER_STATE_CANCELED", "ORDER_STATE_REJECTED", "ORDER_STATE_EXPIRED"}
 
@@ -44,8 +44,8 @@ def edge_of(px, hedge_px, coef, n):
     return 1 - px - hedge_px - fee("kalshi", coef, hedge_px, n) / n
 
 
-def select(rules, run, plans, now):
-    """{key: spec} of the orders to have resting, or (None, reason) to cancel everything."""
+def select(rules, run, plans, now, taken=()):
+    """{key: spec} of the orders to have resting, or (None, reason) to cancel everything. taken: markets we already hold."""
     if not run:
         return None, "no trader run found"
     if run["status"] != "ok":
@@ -54,9 +54,10 @@ def select(rules, run, plans, now):
         return None, f"trader's last run {run['ts_utc']} is over {lr.STALE_RUN_S // 60} min old (collector stalled?)"
     ph, pf, al, b = rules["per_hedge"], rules["portfolio"], rules["allowed"], rules["bankroll"]
     left = b["polymarket_us_start"] - b.get("reserve_polymarket_us", b.get("reserve_per_venue", 0.0))
-    out = {}
+    out, taken = {}, set(taken)
     for p in sorted(plans, key=lambda p: (p.get("event_time") or "9", -float(p["edge_at_plan"]))):
-        if now - lr.epoch(p["placed_ts"]) > lr.STALE_RUN_S or not p.get("event_time"):
+        if now - lr.epoch(p["placed_ts"]) > lr.STALE_RUN_S or not p.get("event_time") \
+                or p["rest_id"] in taken or p["hedge_id"] in taken:  # one order per market, or it would use up money for nothing
             continue
         hours = (lr.epoch(p["event_time"]) - now) / 3600
         # a margin line at 0 is a moneyline whichever way round the pair is
@@ -79,6 +80,7 @@ def select(rules, run, plans, now):
                         hedge_raw=p["hedge_raw_side"], hedge_limit=limit, hedge_plan=hp, fee_coef=coef, event_time=p["event_time"],
                         sport=p["sport"], best_bid=float(p["rest_bid"]))
         left -= n * px
+        taken |= {p["rest_id"], p["hedge_id"]}
     return out, ""
 
 
@@ -129,24 +131,24 @@ class KalshiHedge(lr.KalshiLive):
         got = float(d.get("fill_count") or 0)
         if not got:
             return 0.0, None, 0.0, f"id={d.get('order_id')}"
-        try:  # the order itself gives cost and fee without a question of whose price it is
-            o = signed("kalshi", "GET", self.base, f"{lr.KPATH}/portfolio/orders/{d['order_id']}", timeout=4)[1]
-            _, avg, paid, detail = self.outcome(o.get("order") or o, limit_px)
-        except (ApiError, KeyError, ValueError):
-            avg, paid, detail = None, None, f"id={d.get('order_id')}"
-        if avg is None:  # can't be worse than the limit
-            avg = limit_px
-            paid = float(d["average_fee_paid"]) * got if d.get("average_fee_paid") else None
-        return got, avg, paid, detail
+        paid = float(d["average_fee_paid"]) * got if d.get("average_fee_paid") else None  # None: the runner works it out
+        return got, self.price(d.get("order_id"), raw_side, got, limit_px), paid, f"id={d.get('order_id')}"
 
-    @staticmethod
-    def outcome(o, limit_px):
-        got = float(o.get("fill_count_fp") or 0)
-        cost = float(o.get("taker_fill_cost_dollars") or 0) + float(o.get("maker_fill_cost_dollars") or 0)
-        paid = float(o.get("taker_fees_dollars") or 0) + float(o.get("maker_fees_dollars") or 0)
-        return got, (None if not got or not cost else cost / got), paid, f"id={o.get('order_id')}"
+    def price(self, order_id, raw_side, got, limit_px):
+        """What we paid per contract, from the order's fills: they name the yes and the no price separately, which the order's own
+        average doesn't. If they aren't all there yet, our limit, which is the worst it can have been."""
+        for wait in (0, 0.15, 0.3):  # the list can trail the order by a moment
+            time.sleep(wait)
+            try:
+                fills = signed("kalshi", "GET", self.base, lr.KPATH + "/portfolio/fills", {"order_id": order_id}, timeout=4)[1]["fills"]
+                n = sum(float(x["count_fp"]) for x in fills)
+                if abs(n - got) < 0.005:
+                    return sum(float(x["count_fp"]) * float(x[f"{raw_side}_price_dollars"]) for x in fills) / n
+            except (ApiError, KeyError, TypeError, ValueError):
+                break
+        return limit_px
 
-    def find(self, ticker, client_id, limit_px):
+    def find(self, ticker, raw_side, client_id, limit_px):
         """What became of an order whose reply was lost: like buy_ioc, or None if Kalshi has no such order."""
         st, d = signed("kalshi", "GET", self.base, lr.KPATH + "/portfolio/orders", {"ticker": ticker, "limit": 50}, timeout=4)
         if st != 200 or "orders" not in d:
@@ -154,8 +156,9 @@ class KalshiHedge(lr.KalshiLive):
         o = next((x for x in d["orders"] if x.get("client_order_id") == client_id), None)
         if o is None:
             return None
-        got, avg, paid, detail = self.outcome(o, limit_px)
-        return got, (limit_px if got and avg is None else avg), paid, detail
+        got = float(o.get("fill_count_fp") or 0)
+        paid = float(o.get("taker_fees_dollars") or 0)
+        return got, (self.price(o["order_id"], raw_side, got, limit_px) if got else None), paid, f"id={o['order_id']}"
 
 
 class OrderWatch(threading.Thread):
@@ -200,11 +203,6 @@ class ReverseRunner(Runner):
     rest_venue, hedge_venue = "polymarket_us", "kalshi"
     TEND_WAITS = (0,)  # the order's own state is read, which doesn't trail
 
-    def __init__(self, data_dir, kalshi, pmus, mode, *a, **kw):
-        if type(kalshi) is lr.KalshiLive:
-            kalshi, pmus = KalshiHedge(), PmusRest()
-        super().__init__(data_dir, kalshi, pmus, mode, *a, **kw)
-
     @property
     def rest(self):
         return self.p
@@ -217,7 +215,11 @@ class ReverseRunner(Runner):
 
     # ------------------------------------------------------------------ orders
     def desired(self, src, now):
-        want, why = select(self.rules, *src, now)
+        try:
+            held = self.held(strict=False)
+        except Exception:  # noqa: BLE001  (sync() refuses new orders by itself then)
+            held = {}
+        want, why = select(self.rules, *src, now, taken={*held, *held.values()})
         if want is None:
             return want, why
         for o in self.resting.values():
@@ -271,6 +273,9 @@ class ReverseRunner(Runner):
     def kalshi_cost(self, o, n):
         return n * o["hedge_limit"] + max(fee("kalshi", o["fee_coef"], p, max(1, math.ceil(n))) for p in (o["hedge_limit"], o["hedge_plan"]))
 
+    def promised(self):
+        return [*self.resting.values(), *(o for o in self.gone.values() if not o.get("final"))]
+
     # ------------------------------------------------------------------ fills
     def new_fills(self):
         """What our orders filled since we last looked. Marks orders whose final state is known."""
@@ -282,21 +287,23 @@ class ReverseRunner(Runner):
         for oid, o in follow.items():
             try:
                 d = open_.get(oid) or self.call("polymarket_us", self.p.order, oid)
-            except ApiError:  # counted by call(); the fills already found in this pass must still be returned
+                if d is None:
+                    continue
+                cum, state, avg = float(d.get("cumQuantity") or 0), d.get("state"), amount(d.get("avgPx"))
+                paid = amount(d.get("commissionNotionalTotalCollected"))
+            except Exception as e:  # noqa: BLE001  (the fills already found in this pass must still be returned)
+                if not isinstance(e, ApiError):  # call() has counted and logged those
+                    print(f"{now_iso()} ERROR reading order {oid}: {e!r}", file=sys.stderr)
                 continue
-            if d is None:
-                continue
-            cum, state = float(d.get("cumQuantity") or 0), d.get("state")
             final = state in FINAL or cum >= o["count"] - 1e-9
             new = round(cum - o["filled"], 4)
-            avg = amount(d.get("avgPx"))
             if new > 0 and avg and (avg if o["raw_side"] == "yes" else 1 - avg) > o["px"] + 0.005:
                 self.kill(f"order on {o['hedge_slug']} filled at a YES price of {avg}, worse than its {o['raw_side']} price {o['px']}: "
                           "check the Polymarket US price convention (venues.py)")
             o["waiting"] = 0.0
             if new >= 0.01 and (new >= MIN_HEDGE - 1e-9 or final):
                 out.append(dict(fill_id=f"{oid}:{cum:g}", order_id=oid, raw_side=o["raw_side"], px=o["px"], qty=new,
-                                fee=amount(d.get("commissionNotionalTotalCollected")) * new / cum, ts=self.stamp(t)))
+                                fee=paid * new / cum, ts=self.stamp(t)))
             elif new > 0:
                 o["waiting"] = new
             if final:
@@ -305,7 +312,8 @@ class ReverseRunner(Runner):
                         self.log_order("cancel", self.rest_venue, o["hedge_slug"], o["raw_side"], o["px"], round(o["count"] - cum, 2), 1, oid,
                                        f"ended by Polymarket US: {state}")
                     self.drop(oid)
-                self.gone[oid]["final"] = True
+                if new < 0.01:  # only once everything it filled is booked: until then it is read again on every pass
+                    self.gone[oid]["final"] = True
             elif oid in self.gone and t - self.gone[oid].get("again", self.gone[oid]["gone"]) > RECANCEL_S:
                 self.gone[oid]["again"] = t
                 try:
@@ -329,7 +337,7 @@ class ReverseRunner(Runner):
     def buy_hedge(self, x):
         o = x["o"]
         if x.get("sent_id"):  # an earlier try got no answer: find out what it did before sending another
-            res = self.call("kalshi", self.k.find, o["ticker"], x["sent_id"], o["hedge_limit"])
+            res = self.call("kalshi", self.k.find, o["ticker"], o["hedge_raw"], x["sent_id"], o["hedge_limit"])
             if res is None and self.clock() - x["sent_at"] < LOOKUP_AFTER_S:
                 return 0.0, None, 0.0, "waiting to learn what the last try did"
             x.pop("sent_id")
@@ -340,7 +348,11 @@ class ReverseRunner(Runner):
             qty = float(math.floor(qty))
         x["sent_id"], x["sent_at"] = str(uuid.uuid4()), self.clock()
         self.save()
-        res = self.call("kalshi", self.k.buy_ioc, o["ticker"], o["hedge_raw"], o["hedge_limit"], qty, x["sent_id"])
+        try:
+            res = self.call("kalshi", self.k.buy_ioc, o["ticker"], o["hedge_raw"], o["hedge_limit"], qty, x["sent_id"])
+        except ApiError:
+            x["sent_at"] = self.clock()  # the wait before trusting "Kalshi has no such order" starts now, not before a slow timeout
+            raise
         x.pop("sent_id")
         if "refused" in str(res[3]) and qty > 1 and qty != math.floor(qty):
             x["whole"] = True  # this market may not take fractions: hedge the whole contracts, the rest is a small leftover

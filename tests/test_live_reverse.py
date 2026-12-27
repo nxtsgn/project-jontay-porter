@@ -77,7 +77,7 @@ class K(FakeKalshi):
             raise lr.ApiError("timeout")
         return res
 
-    def find(self, ticker, cid, limit):
+    def find(self, ticker, side, cid, limit):
         return self.known.get(cid)
 
 
@@ -165,6 +165,31 @@ class Orders(Base):
         self.r.sync()
         self.assertEqual(self.p.bodies, [])
         self.assertIn("Kalshi cash on exchange 3", self.rows("live_orders.csv")[-1]["detail"])
+
+    def test_cancelled_when_the_hedge_passes_its_limit(self):
+        self.plans = [plan(px=0.78, hp=0.11, n=6)]  # 10c of profit, so the edge alone would let the hedge move 9c
+        self.book = [(0.11, 500.0)]
+        self.r.sync()
+        self.assertEqual(len(self.r.resting), 1)
+        self.book = [(0.18, 500.0)]  # limit 0.14
+        self.r.reprice()
+        self.assertEqual(self.r.resting, {})
+        self.r.poll_fills()
+        self.t[0] += 5
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 1)  # and not placed again until a plan allows for it
+        self.plans = [plan(px=0.78, hp=0.18, n=6)]
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 2)
+
+    def test_unfinished_orders_keep_their_kalshi_cash(self):
+        self.r.sync()
+        self.p.stuck = True
+        self.r.cancel_one("p1", "test")
+        self.k.cash_by_shard = {3: 8.0}  # one hedge costs 9 x 0.58 + fee
+        self.plans = [plan(1)]
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 1)
 
     def test_polymarket_cash(self):
         self.p.cash = 3.0
@@ -254,7 +279,10 @@ class Fills(Base):
         self.r.cancel_one("p1", "test")
         self.r.poll_fills()
         self.assertEqual([h[3] for h in self.k.hedges], [5.0])
-        self.assertTrue(self.r.gone["p1"]["final"])
+        self.assertNotIn("final", self.r.gone["p1"])
+        self.r.poll_fills()
+        self.assertTrue(self.r.gone["p1"]["final"])  # only after its fill is booked
+        self.assertEqual(len(self.k.hedges), 1)
 
     def test_fill_while_the_bot_was_down(self):
         self.p.fill("p1", 9)
@@ -313,6 +341,12 @@ class Fills(Base):
         self.assertEqual(len(self.k.hedges), 1)  # still hedged
 
     def test_one_unreadable_order_does_not_lose_the_others_fill(self):
+        self.unreadable(lr.ApiError("down"))
+
+    def test_nor_does_one_with_a_garbled_answer(self):
+        self.unreadable(ValueError("bad json"))
+
+    def unreadable(self, err):
         self.plans = [plan(), plan(1)]
         self.r.sync()
         self.p.fill("p1", 9)
@@ -321,7 +355,7 @@ class Fills(Base):
 
         def order(oid):
             if oid == "p2":
-                raise lr.ApiError("down")
+                raise err
             return real(oid)
         self.p.order = order
         self.r.poll_fills()
@@ -337,6 +371,53 @@ class Fills(Base):
         self.r.bell.clear()
         w.look()
         self.assertFalse(self.r.bell.is_set())
+
+
+class KalshiSide(unittest.TestCase):
+    """The hedge venue's reading of Kalshi's answers (shapes as returned on 2026-12-27)."""
+
+    def answer(self, fills, side="no"):
+        sent = []
+
+        def signed(venue, method, base, path, query=None, body=None, timeout=10):
+            sent.append((method, path, body))
+            if method == "POST":
+                return 201, dict(order_id="o1", fill_count="6.00", remaining_count="0.00", average_fee_paid="0.0100")
+            return 200, dict(fills=fills)
+        old, rv.signed = rv.signed, signed
+        try:
+            return rv.KalshiHedge().buy_ioc("KXT-1", side, 0.30, 6, "cid"), sent
+        finally:
+            rv.signed = old
+
+    def test_no_side_price_and_body(self):
+        res, sent = self.answer([dict(count_fp="6.00", yes_price_dollars="0.7200", no_price_dollars="0.2800")])
+        self.assertAlmostEqual(res[1], 0.28)
+        self.assertAlmostEqual(res[2], 0.06)
+        b = sent[0][2]
+        self.assertEqual((b["side"], b["price"], b["time_in_force"], b["client_order_id"]), ("ask", "0.7000", "immediate_or_cancel", "cid"))
+
+    def test_fills_not_listed_yet_counts_the_limit(self):
+        self.assertEqual(self.answer([])[0][1], 0.30)
+
+
+class EntryPoint(unittest.TestCase):
+    def test_the_script_as_the_server_runs_it(self):
+        """Run as __main__, the module live_reverse imports must be the same one (2026-12-27: it wasn't, and no order could go out)."""
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, HOME=d, TRADING_ENABLED="true", KALSHI_KEY_ID="x", KALSHI_PRIVATE_KEY="x", POLYMARKET_KEY_ID="x",
+                       POLYMARKET_SECRET_KEY="x")
+            root = Path(__file__).resolve().parent.parent
+            out = subprocess.run([sys.executable, "scripts/live_runner.py", "--data-dir", d, "--check"], cwd=root, env=env,
+                                 capture_output=True, text=True, timeout=60)
+            self.assertIn("ReverseRunner with KalshiHedge and PmusRest", out.stdout, out.stderr)
+            probe = ("import sys; sys.path.insert(0,'scripts'); sys.argv=['x','--data-dir',%r,'--check']; src=open('scripts/live_runner.py').read(); "
+                     "g=globals(); g['__file__']='scripts/live_runner.py'; exec(compile(src,'scripts/live_runner.py','exec'),g); "
+                     "import live_reverse as r; assert r.ApiError is ApiError and issubclass(r.ReverseRunner, Runner); print('same')" % d)
+            out = subprocess.run([sys.executable, "-c", probe], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+            self.assertIn("same", out.stdout, out.stderr)
 
 
 class Switching(Base):
