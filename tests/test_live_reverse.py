@@ -363,14 +363,15 @@ class HedgeCash(Base):
         self.plans = [plan(i) for i in range(2)]
         self.r.sync()
         self.p.cancel = lambda *a: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
+        self.p.cancel_all = mock.Mock(return_value=(True, {}))  # the fake's own goes through cancel()
         self.r.cancel_one("p1", "x")
         self.t[0] += 300
         self.r.cancel_one("p1", "x")
-        self.assertEqual((len(self.r.resting), self.p.cancel_alls), (2, 0))
+        self.assertEqual((len(self.r.resting), self.p.cancel_all.call_count), (2, 0))
         self.t[0] += 10
         for oid in list(self.r.resting):  # the first takes all down; the second is gone by then
             self.r.cancel_one(oid, "x")
-        self.assertEqual((self.r.resting, self.p.cancel_alls), ({}, 1))
+        self.assertEqual((self.r.resting, self.p.cancel_all.call_count), ({}, 1))
 
     def test_a_refused_placement(self):
         self.p.place = lambda body: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
