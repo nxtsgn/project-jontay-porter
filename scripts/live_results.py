@@ -28,10 +28,20 @@ def _n(r, k, lo=None, hi=None):
     return v
 
 
-def _hedge(r):
+def on_kalshi(market):
+    """Kalshi tickers start with KX; Polymarket US slugs are lower case."""
+    return market.startswith("KX")
+
+
+def pair(rest_market, hedge_market):
+    """(Kalshi ticker, Polymarket US slug) of a hedge, whichever leg rested."""
+    return (rest_market, hedge_market) if on_kalshi(rest_market) else (hedge_market, rest_market)
+
+
+def _hedge(r, fee_col):
     """(contracts hedged, price, fee) of one row. Price and fee are blank only when nothing was hedged."""
     got = _n(r, "hedged_qty", 0)
-    return (got, _n(r, "hedge_avg_px", 0, 1), _n(r, "pmus_fee")) if got else (0.0, 0.0, 0.0)
+    return (got, _n(r, "hedge_avg_px", 0, 1), _n(r, fee_col)) if got else (0.0, 0.0, 0.0)
 
 
 def _t(s):
@@ -39,8 +49,8 @@ def _t(s):
 
 
 def per_fill(rows):
-    """One dict per Kalshi fill. A fill can have several log rows (first try, then retries): hedges add up, its Kalshi
-    fee counts once."""
+    """One dict per fill of a resting order (on either venue: "ticker" is the market it rested in). A fill can have several log
+    rows (first try, then retries): hedges add up, the fill's own fee counts once."""
     groups = {}
     for r in rows:
         groups.setdefault(r["fill_id"], []).append(r)
@@ -49,10 +59,11 @@ def per_fill(rows):
         a = g[0]
         if not fid or not a["ticker"] or a["raw_side"] not in ("yes", "no"):
             raise ValueError(f"fill {fid!r}: market {a['ticker']!r}, side {a['raw_side']!r}")
-        qty, px, fee = _n(a, "fill_qty", 1e-9), _n(a, "fill_px", 0, 1), _n(a, "kalshi_fee")
+        rest_fee, hedge_fee = ("kalshi_fee", "pmus_fee") if on_kalshi(a["ticker"]) else ("pmus_fee", "kalshi_fee")
+        qty, px, fee = _n(a, "fill_qty", 1e-9), _n(a, "fill_px", 0, 1), _n(a, rest_fee)
         if any((_n(r, "fill_qty"), _n(r, "fill_px")) != (qty, px) for r in g):
             raise ValueError(f"fill {fid}: its rows disagree")
-        legs = [_hedge(r) for r in g]
+        legs = [_hedge(r, hedge_fee) for r in g]
         hedged = min(qty, sum(n for n, _, _ in legs))
         spend = sum(n * p for n, p, _ in legs)
         pfee = sum(c for _, _, c in legs)

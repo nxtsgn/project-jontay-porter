@@ -533,6 +533,49 @@ def desired_orders(run, latest, plans, now):
 
 # ======================================================================================================== runner
 class Runner:
+    """Rests on Kalshi, hedges on Polymarket US. live_reverse.ReverseRunner is the mirror image: it overrides the hooks below.
+    Either way an order's "ticker" is its Kalshi market and "hedge_slug" its Polymarket US market; "raw_side"/"px" belong to
+    the resting leg and "hedge_raw"/"hedge_limit" to the hedge."""
+    rest_venue, hedge_venue = "kalshi", "polymarket_us"
+    TEND_WAITS = (0, 0.05, 0.1, 0.25, 0.5)
+
+    @property
+    def rest(self):
+        return self.k
+
+    def rest_mkt(self, o):
+        return o["ticker"]
+
+    def hedge_mkt(self, o):
+        return o["hedge_slug"]
+
+    def desired(self, src, now):
+        return desired_orders(*src, now)
+
+    def same_order(self, o, w):
+        """Is the order we have resting still the one wanted?"""
+        return abs(w["px"] - o["px"]) <= 1e-9 and abs(w["count"] - o.get("asked", o["count"])) <= 1e-9
+
+    def new_fills(self):
+        t = self.clock()
+        fills = self.call("kalshi", self.k.fills, self.fills_since - 10)
+        self.fills_since = t
+        return fills
+
+    def buy_hedge(self, x):
+        o = x["o"]
+        return self.call("polymarket_us", self.p.buy_ioc, o["hedge_slug"], o["hedge_raw"], o["hedge_limit"], x["left"])
+
+    def hedge_levels(self, o):
+        return pmus_levels(o["hedge_slug"], o["hedge_raw"] == "yes")
+
+    def settlement(self, market):
+        return kalshi_settlement(market)
+
+    def not_yet_booked(self, venue, market):
+        """Signed YES contracts we know are filled but have not booked (and hedged) yet."""
+        return 0.0
+
     def __init__(self, data_dir, kalshi, pmus, mode, rules=None, source=git_source, clock=time.time, games=None):
         self.dir = Path(data_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -560,6 +603,15 @@ class Runner:
             self.seen_fills, self.touched = set(st.get("seen_fills", [])), set(st.get("touched", []))
             if self.gone:
                 self.fills_since = min(self.fills_since, min(o["placed"] for o in self.gone.values()))
+        # Left by the other direction: its orders can't be followed from here (main() cancels them all, and reconcile() stops
+        # the bot if one filled), and a fill it hadn't hedged is for a person to look at.
+        self.gone = {oid: o for oid, o in self.gone.items() if o.get("rest", "kalshi") == self.rest_venue}
+        other = [x for x in self.pending if x["o"].get("rest", "kalshi") != self.rest_venue]
+        if other:
+            names = ", ".join(x["o"]["ticker"] for x in other[:3])
+            self.killed = self.killed or dict(reason=f"unhedged fill from the other direction: {names}", at=now_iso(self.clock()))
+            st = drop_first_tries(dict(st, pending=other), self.clock())
+            self.pending = [x for x in self.pending if x not in other]
         self.rr = 0
         self.last = dict(sync=0.0, reprice=0.0, reconcile=0.0, status=0.0)
         self.note = ""
@@ -602,6 +654,10 @@ class Runner:
                         if r["action"] == "place" and r["mode"] == self.mode and (r["ok"] == "1" or "no answer" in r["detail"]):
                             w = r["detail"].split()
                             slug = w[w.index("hedge") + 1] if "hedge" in w[:-1] else None
+                            if r["venue"] == "polymarket_us":  # rested there: the hedge is the Kalshi market
+                                if slug:
+                                    out[slug] = r["market"]
+                                continue
                             out[r["market"]] = slug or out.get(r["market"])
             return out
         except Exception as e:  # noqa: BLE001
@@ -681,8 +737,8 @@ class Runner:
         if self.ours is None and strict:
             raise ValueError("the order log can't be read")
         now = datetime.fromtimestamp(self.clock(), timezone.utc)
-        out = {x["ticker"]: x["first"]["hedge_market"] for x in self.fill_log()
-               if not live_results.game_over(x, now)}
+        out = dict(live_results.pair(x["ticker"], x["first"]["hedge_market"]) for x in self.fill_log()
+                   if not live_results.game_over(x, now))
         out.update({x["o"]["ticker"]: x["o"]["hedge_slug"] for x in self.pending})
         if self.k.sent or self.p.sent:
             if self.pos is None and strict:
@@ -805,7 +861,7 @@ class Runner:
     def write_status(self):
         unhedged = sum(x["left"] for x in self.pending)
         self.disk("live_status.json", lambda: write_whole(self.dir / "live_status.json", json.dumps(dict(
-            at=now_iso(self.clock()), mode=self.mode, killed=self.killed, resting=len(self.resting),
+            at=now_iso(self.clock()), mode=self.mode, rests_on=self.rest_venue, killed=self.killed, resting=len(self.resting),
             unhedged_contracts=round(unhedged, 2), note=self.note, results_error=self.results_error, real=self.real, open_hedges=self.count_open(),
             fill_feed=bool(self.feed and self.feed.up),
             gate=trader.live_allowed(self.rules) if self.mode != "live" else True), indent=1) + "\n"))
@@ -855,17 +911,17 @@ class Runner:
         if not self.resting and not force:
             return True
         try:
-            ok, d = self.k.cancel_all()  # not via call(): a kill must not recurse
+            ok, d = self.rest.cancel_all()  # not via call(): a kill must not recurse
         except ApiError as e:
             ok, d = False, str(e)
-        self.log_order("cancel_all", "kalshi", "*", "", "", len(self.resting), ok, detail=why)
+        self.log_order("cancel_all", self.rest_venue, "*", "", "", len(self.resting), ok, detail=why)
         if ok:
             for oid in list(self.resting):
                 self.drop(oid)
         else:  # cancel one by one; orders also expire on their own within ORDER_LIFE_S
             for oid, o in list(self.resting.items()):
                 try:
-                    if self.k.cancel(oid, o["ticker"])[0]:
+                    if self.rest.cancel(oid, self.rest_mkt(o))[0]:
                         self.drop(oid)
                 except ApiError:
                     pass
@@ -908,7 +964,7 @@ class Runner:
                 if x["left"] and live_results.game_over(x, now) and x["ticker"] not in self.settled \
                         and self.clock() - self.settle_tried.get(x["ticker"], 0) > 600:
                     self.settle_tried[x["ticker"]] = self.clock()
-                    yes = kalshi_settlement(x["ticker"])
+                    yes = self.settlement(x["ticker"])
                     if yes is not None:
                         self.settled[x["ticker"]] = yes
             total, today = live_results.totals(fills, now, self.settled)
@@ -948,9 +1004,8 @@ class Runner:
         src = self.source()
         if src is None:
             return
-        run, latest, plans = src
         now = self.clock()
-        want, why = desired_orders(run, latest, plans, now)
+        want, why = self.desired(src, now)
         self.results()
         if now < self.lost_until:
             self.cancel_everything("an earlier order got no answer", force=True)
@@ -975,7 +1030,7 @@ class Runner:
             if oid not in self.resting:
                 continue
             w = want.get(o["key"])
-            if w is None or abs(w["px"] - o["px"]) > 1e-9 or abs(w["count"] - o.get("asked", o["count"])) > 1e-9 \
+            if w is None or not self.same_order(o, w) \
                     or o["expires"] - now < REFRESH_LEFT_S or self.too_close(o, now):
                 self.cancel_one(oid, "no longer wanted" if w is None else "replace/expiry/start")
         have = {o["key"] for o in self.resting.values()}
@@ -1005,7 +1060,7 @@ class Runner:
             why = self.over_cap(w, held) or self.not_on(w)
             if why:
                 if self.skips.get(key) != why and not why.endswith(("just ended", "not read yet")):  # once, not every 20 s
-                    self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=why)
+                    self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0, detail=why)
                 self.skips[key] = why
                 continue
             if not maybe:  # allowed only since we looked: positions weren't read this time, so next time
@@ -1038,18 +1093,48 @@ class Runner:
     def place(self, w, now):
         # fresh check of the hedge: never post an order whose hedge already loses money
         try:
-            lv = pmus_levels(w["hedge_slug"], w["hedge_raw"] == "yes")
+            lv = self.hedge_levels(w)
         except Exception as e:  # noqa: BLE001
-            self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=f"hedge book: {e}")
+            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0, detail=f"hedge book: {e}")
             return
         if not lv or self.hedge_edge(w, lv[0][0]) < self.ph("cancel_below_edge_cents", 0.0) / 100:
-            self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0,
+            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0,
                            detail=f"hedge now {lv[0][0] if lv else 'empty'}: no edge")
             return
         w = dict(w, asked=w["count"])
         if w["count"] > w.get("base", w["count"]):  # bigger than the trader checked: the hedge's depth must allow it
             depth = sum(q for px, q in lv if self.hedge_edge(w, px) >= 0) / self.ph("min_hedge_depth_multiple", 1.5)
             w["count"] = float(max(w["base"], min(w["count"], live_results.whole(depth))))
+        short = self.cash_short(w)
+        if short:
+            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0, detail=short)
+            return
+        self.touched.add(self.rest_mkt(w))
+        if not self.save():  # every time: an order we couldn't note down (or a kill a full disk lost) must not go out
+            return
+        self.ours[w["ticker"]] = w["hedge_slug"]
+        row = (self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"])
+        try:
+            oid, remaining, err = self.call(self.rest_venue, self.rest.place, self.rest_body(w, now))
+        except ApiError as e:
+            # no answer: the order may be resting without us knowing its id. Cancel everything; reconcile() catches a fill
+            self.log_order("place", *row, 0, detail=f"hedge {self.hedge_mkt(w)} no answer: {e}")
+            self.lost()
+            self.cancel_everything("an order got no answer", force=True)
+            raise
+        self.log_order("place", *row, oid and remaining > 0,
+                       oid or "", err or f"hedge {self.hedge_mkt(w)} {w['hedge_raw']} <= {w['hedge_limit']}")
+        if oid and remaining > 0:
+            w = dict(w, shard=self.shards.get(w["ticker"]), rest=self.rest_venue)
+            self.resting[oid] = dict(w, placed=now, expires=now + ORDER_LIFE_S, filled=0.0)
+            self.save()
+
+    def rest_body(self, w, now):
+        return venues.kalshi_order(w["ticker"], w["raw_side"], w["px"], w["count"], resting=True,
+                                   expires_ts=int(now + ORDER_LIFE_S))["body"]
+
+    def cash_short(self, w):
+        """Why the cash on either venue can't cover this order and its hedge (or "")."""
         # Polymarket US must be able to pay for the hedge of every resting order at once
         need = sum(o["count"] * o["hedge_limit"] for o in self.resting.values()) + w["count"] * w["hedge_limit"]
         bp = self.call("polymarket_us", self.p.buying_power)
@@ -1057,34 +1142,12 @@ class Runner:
         if bp is not None:
             bp -= b.get("reserve_polymarket_us", b.get("reserve_per_venue", 0.0))
         if bp is not None and need > bp:
-            self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0,
-                           detail=f"Polymarket US buying power ${bp:.2f} < ${need:.2f} needed for hedges")
-            return
-        short = self.kalshi_short(w)
-        if short:
-            self.log_order("skip", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=short)
-            return
-        body = venues.kalshi_order(w["ticker"], w["raw_side"], w["px"], w["count"], resting=True,
-                                   expires_ts=int(now + ORDER_LIFE_S))["body"]
-        if w["ticker"] not in self.touched:
-            self.touched.add(w["ticker"])
-        if not self.save():  # every time: an order we couldn't note down (or a kill a full disk lost) must not go out
-            return
-        self.ours[w["ticker"]] = w["hedge_slug"]
-        try:
-            oid, remaining, err = self.call("kalshi", self.k.place, body)
-        except ApiError as e:
-            # no answer: the order may be resting without us knowing its id. Cancel everything; reconcile() catches a fill
-            self.log_order("place", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], 0, detail=f"hedge {w['hedge_slug']} no answer: {e}")
-            self.lost()
-            self.cancel_everything("an order got no answer", force=True)
-            raise
-        self.log_order("place", "kalshi", w["ticker"], w["raw_side"], w["px"], w["count"], oid and remaining > 0,
-                       oid or "", err or f"hedge {w['hedge_slug']} {w['hedge_raw']} <= {w['hedge_limit']}")
-        if oid and remaining > 0:
-            w = dict(w, shard=self.shards.get(w["ticker"]))
-            self.resting[oid] = dict(w, placed=now, expires=now + ORDER_LIFE_S, filled=0.0)
-            self.save()
+            return f"Polymarket US buying power ${bp:.2f} < ${need:.2f} needed for hedges"
+        return self.kalshi_short(w)
+
+    def kalshi_cost(self, o, n):
+        """Kalshi cash n contracts of this order can take."""
+        return n * o["px"] + kalshi_maker_fee(o["ticker"], o["px"], max(1, math.ceil(n)))
 
     def kalshi_short(self, w):
         """Why Kalshi's cash can't cover this order (or ""). Cash already promised to our other resting orders on the same
@@ -1100,7 +1163,7 @@ class Runner:
             except Exception as e:  # noqa: BLE001  (public data; not a trading error)
                 return f"Kalshi exchange shard unknown: {e}"
         shard = self.shards[w["ticker"]]
-        cost = lambda o, n: n * o["px"] + kalshi_maker_fee(o["ticker"], o["px"], max(1, math.ceil(n)))  # noqa: E731
+        cost = self.kalshi_cost
         need = cost(w, w["count"]) + sum(cost(o, o["count"] - o["filled"]) for o in self.resting.values()
                                          if o.get("shard") == shard and o["count"] > o["filled"])
         cash, b = self.k_cash.get(shard, 0.0), self.limits["bankroll"]
@@ -1111,10 +1174,10 @@ class Runner:
     def cancel_one(self, oid, why):
         o = self.resting.get(oid)
         try:
-            ok, d = self.call("kalshi", self.k.cancel, oid, o["ticker"])
+            ok, d = self.call(self.rest_venue, self.rest.cancel, oid, self.rest_mkt(o))
         except ApiError:
             return
-        self.log_order("cancel", "kalshi", o["ticker"], o["raw_side"], o["px"], o["count"] - o["filled"], ok, oid, why)
+        self.log_order("cancel", self.rest_venue, self.rest_mkt(o), o["raw_side"], o["px"], o["count"] - o["filled"], ok, oid, why)
         if ok:
             self.drop(oid)
             self.save()
@@ -1136,10 +1199,11 @@ class Runner:
                 self.cancel_one(oid, "10 min before start")
                 continue
             try:
-                lv = pmus_levels(o["hedge_slug"], o["hedge_raw"] == "yes")
+                lv = self.hedge_levels(o)
             except Exception:  # noqa: BLE001
                 continue
-            if not lv or self.hedge_edge(o, lv[0][0]) < self.ph("cancel_below_edge_cents", 0.0) / 100:
+            o["edge"], o["edge_at"] = self.hedge_edge(o, lv[0][0]) if lv else -1.0, now
+            if not lv or o["edge"] < self.ph("cancel_below_edge_cents", 0.0) / 100:
                 self.cancel_one(oid, f"hedge moved to {lv[0][0] if lv else 'empty'}")
 
     # ------------------------------------------------------------------ fills and hedges
@@ -1149,7 +1213,7 @@ class Runner:
         if not self.bell.is_set():
             return
         self.bell.clear()
-        for wait in (0, 0.05, 0.1, 0.25, 0.5):
+        for wait in self.TEND_WAITS:
             time.sleep(wait)
             n = len(self.seen_fills)
             self.guarded(self.poll_fills)
@@ -1158,21 +1222,21 @@ class Runner:
 
     def poll_fills(self):
         t = self.clock()
-        fills = self.call("kalshi", self.k.fills, self.fills_since - 10)
-        self.fills_since = t
+        fills = self.new_fills()
         self.gone = {oid: o for oid, o in self.gone.items() if t - o["gone"] < GONE_KEEP_S}
         for f in fills:
             o = self.resting.get(f["order_id"]) or self.gone.get(f["order_id"])
             if f["fill_id"] in self.seen_fills or o is None:
                 continue
             self.seen_fills.add(f["fill_id"])
-            if self.k_cash and o.get("shard") in self.k_cash:  # spent since the balance was read
+            if self.rest is self.k and self.k_cash and o.get("shard") in self.k_cash:  # spent since the balance was read
                 self.k_cash[o["shard"]] -= f["qty"] * f["px"] + f["fee"]
             o["filled"] += f["qty"]
             if o["filled"] >= o["count"] - 1e-9:
                 self.drop(f["order_id"])
             sign = 1 if f["raw_side"] == "yes" else -1
-            self.book[("kalshi", o["ticker"])] = self.book.get(("kalshi", o["ticker"]), 0.0) + sign * f["qty"]
+            leg = (self.rest_venue, self.rest_mkt(o))
+            self.book[leg] = self.book.get(leg, 0.0) + sign * f["qty"]
             self.pending.append(dict(o=o, fill=f, left=f["qty"], got=0.0, spend=0.0, pfee=0.0, fill_px=f["px"],
                                      first=epoch(f["ts"]), seen=t))
             self.save()
@@ -1187,26 +1251,26 @@ class Runner:
             x["next"] = now + LATE_RETRY_S
             if x["left"] >= MIN_PMUS_QTY:
                 try:
-                    got, avg, pfee, detail = self.call("polymarket_us", self.p.buy_ioc, o["hedge_slug"], o["hedge_raw"],
-                                                       o["hedge_limit"], x["left"])
+                    got, avg, pfee, detail = self.buy_hedge(x)
                 except ApiError:
                     got, avg, pfee, detail = 0.0, None, 0.0, "API error"
-                self.log_order("hedge_ioc", "polymarket_us", o["hedge_slug"], o["hedge_raw"], o["hedge_limit"],
+                self.log_order("hedge_ioc", self.hedge_venue, self.hedge_mkt(o), o["hedge_raw"], o["hedge_limit"],
                                round(x["left"], 2), got > 0, detail=f"filled {got:g} @ {avg} {detail}")
                 if got and avg is not None and avg > o["hedge_limit"] + 0.005:
-                    # impossible if Polymarket US prices orders the way its docs say (YES price, NO = 1 - price); a
+                    # impossible if the venue prices orders the way its docs say (YES price, NO = 1 - price); a
                     # fill above our limit means the convention is wrong, so stop after this one hedge
-                    self.kill(f"hedge on {o['hedge_slug']} filled at {avg:.4f}, above its limit {o['hedge_limit']}: "
-                              "check the Polymarket US price convention (venues.PMUS_SHORT_PRICE_IS_YES_PRICE_VERIFIED)")
+                    self.kill(f"hedge on {self.hedge_mkt(o)} filled at {avg:.4f}, above its limit {o['hedge_limit']}: "
+                              f"check the {self.hedge_venue} price convention (venues.py)")
                 if got:
                     if pfee is None:  # simulated: the fee the venue would charge
-                        pfee = fee("polymarket_us", o["fee_coef"], avg, max(1, math.ceil(got)))
+                        pfee = fee(self.hedge_venue, o["fee_coef"], avg, max(1, math.ceil(got)))
                     x["got"] += got
                     x["spend"] += got * avg
                     x["pfee"] += pfee
                     x["left"] -= got
                     sign = 1 if o["hedge_raw"] == "yes" else -1
-                    self.book[("polymarket_us", o["hedge_slug"])] = self.book.get(("polymarket_us", o["hedge_slug"]), 0.0) + sign * got
+                    leg = (self.hedge_venue, self.hedge_mkt(o))
+                    self.book[leg] = self.book.get(leg, 0.0) + sign * got
             done = x["left"] < MIN_PMUS_QTY
             late = self.clock() - x["first"] > (LATE_LOG_S if x.get("retry") else self.pf("max_unhedged_seconds", 15))
             if done or late:
@@ -1247,8 +1311,9 @@ class Runner:
         if kp is None or pp is None:
             return
         bad = []
-        books = {("kalshi", tk): 0.0 for tk in self.touched} | self.book
+        books = {("kalshi" if live_results.on_kalshi(m) else "polymarket_us", m): 0.0 for m in self.touched} | self.book
         for (venue, mkt), mine in books.items():
+            mine += self.not_yet_booked(venue, mkt)
             theirs = (kp if venue == "kalshi" else pp).get(mkt, 0.0)
             if theirs == 0.0 and abs(mine) > 0:
                 continue  # settled and paid out (or not yet visible); settlement removes it on both sides
@@ -1292,12 +1357,15 @@ def fill_row(x, now, status, mode):
     o, f = x["o"], x["fill"]
     avg = x["spend"] / x["got"] if x["got"] else None
     locked = (1 - f["px"] - avg) * x["got"] - x["pfee"] - f["fee"] * (x["got"] / f["qty"]) if x["got"] else -f["fee"]
+    on_pmus = o.get("rest") == "polymarket_us"  # which leg rested decides which venue charged which fee
+    mkt, hedge = (o["hedge_slug"], o["ticker"]) if on_pmus else (o["ticker"], o["hedge_slug"])
+    kfee, pfee = (x["pfee"], f["fee"]) if on_pmus else (f["fee"], x["pfee"])
     return dict(
         mode=mode, hedge_key=o["key"], kalshi_order_id=f["order_id"], fill_id=f["fill_id"], fill_ts=f["ts"],
         seen_ts=now_iso(x["seen"]), hedged_ts=now_iso(now), seconds_to_hedge=round(now - x["first"], 2),
-        ticker=o["ticker"], raw_side=f["raw_side"], fill_px=f["px"], fill_qty=f["qty"], kalshi_fee=f["fee"],
-        hedge_market=o["hedge_slug"], hedge_side=o["hedge_raw"], hedge_limit=o["hedge_limit"],
-        hedged_qty=round(x["got"], 2), hedge_avg_px=round(avg, 4) if avg else "", pmus_fee=round(x["pfee"], 4),
+        ticker=mkt, raw_side=f["raw_side"], fill_px=f["px"], fill_qty=f["qty"], kalshi_fee=round(kfee, 6),
+        hedge_market=hedge, hedge_side=o["hedge_raw"], hedge_limit=o["hedge_limit"],
+        hedged_qty=round(x["got"], 2), hedge_avg_px=round(avg, 4) if avg else "", pmus_fee=round(pfee, 4),
         unhedged_qty=round(max(0.0, x["left"]), 2), locked_pnl=round(locked, 2),
         status=("retry " if x.get("retry") else "") + status, event_time=o.get("event_time", ""))
 
@@ -1410,16 +1478,29 @@ def main():
         print(f"mode: {mode}\nlive gate: {gate}\nkill: {json.loads(state.read_text()) if state.exists() else None}"
               f"\nSTOP file: {STOP_FILE.exists()}")
         return
-    r = Runner(a.data_dir, k, p, mode, rules)
-    print(f"{now_iso()} live runner started in {mode.upper()} mode" + ("" if mode == "live" else f" (live gate: {gate})"))
+    reverse = mode == "live" and rules["allowed"].get("rest_on") == "polymarket_us"  # dry runs simulate only the Kalshi side
+    if reverse:
+        import live_reverse
+        r = live_reverse.ReverseRunner(a.data_dir, k, p, mode, rules, source=live_reverse.git_source)
+    else:
+        r = Runner(a.data_dir, k, p, mode, rules)
+    print(f"{now_iso()} live runner started in {mode.upper()} mode, resting on {r.rest_venue}" + ("" if mode == "live" else f" (live gate: {gate})"))
     if k.sent:  # start clean: orders left by an earlier run of this process are unknown to us (use a dedicated account)
         ok, d = k.cancel_all()
         print("cancel all resting Kalshi orders at start:", (ok, d))
         if not ok:
             r.lost()
+    if mode == "live":  # both venues, whichever direction runs: the other one may have left orders
+        try:
+            ok, d = p.cancel_all()
+        except ApiError as e:
+            ok, d = False, str(e)
+        print("cancel all resting Polymarket US orders at start:", (ok, d))
+        if not ok:
+            r.lost()
     r.games.start()
     if mode == "live":
-        r.feed = FillFeed(r.bell)
+        r.feed = live_reverse.OrderWatch(r) if reverse else FillFeed(r.bell)
         r.feed.start()
     head = lambda: hedger_git("rev-parse", "HEAD").stdout  # noqa: E731
     start_head, last_code = head(), time.time()

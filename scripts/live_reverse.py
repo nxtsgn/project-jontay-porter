@@ -1,0 +1,368 @@
+"""The live bot's other direction: orders rest on Polymarket US (no maker fee there) and each fill is hedged on Kalshi with an
+immediate-or-cancel order (Kalshi's taker fee applies). Chosen with allowed.rest_on = "polymarket_us" in the config; live only.
+Everything not in this file (loss stops, kill switches, caps, position checks, logs) is live_runner.Runner's.
+
+Which orders     data/paper/reverse_plans.csv, which the collector replaces every run. select() applies the rules: allowed
+                 sports, $ per side, minimum profit after fees, bankroll. Soonest game first: those orders fill the most.
+Fills            Polymarket US gives an order's filled total, not a feed we have proven, so the open orders are read every
+                 0.4 s (OrderWatch) and a change rings the bell. An order that left the open list is read by itself until its
+                 final state is known, so a fill that beat a cancel is still hedged.
+Small fills      Polymarket US fills down to 0.01 contract. Under MIN_HEDGE contracts wait for more, or for the order's end.
+Lost replies     every hedge has our own id, saved before it is sent. If Kalshi doesn't answer, that id is looked up before
+                 anything is sent again, so a hedge can't be bought twice.
+"""
+import math
+import sys
+import threading
+import time
+import uuid
+
+import live_games
+import live_runner as lr
+import venues
+from find_arbs import fee
+from learn import market_kind
+from live_runner import ApiError, Runner, now_iso, signed
+
+MIN_HEDGE = 1.0  # contracts
+WATCH_S = 0.4
+LOOKUP_AFTER_S = 1.0  # a hedge whose reply was lost counts as "never arrived" only if Kalshi doesn't list it this long after
+RECANCEL_S = 10  # an order still open this long after its cancel is cancelled again
+FINAL = {"ORDER_STATE_FILLED", "ORDER_STATE_CANCELED", "ORDER_STATE_REJECTED", "ORDER_STATE_EXPIRED"}
+
+
+# ======================================================================================================== choosing orders
+def git_source():
+    import hedger
+    runs = hedger.branch_csv("data/paper/trader_runs.csv")
+    return (runs[-1] if runs else None), hedger.branch_csv("data/paper/reverse_plans.csv")
+
+
+def edge_of(px, hedge_px, coef, n):
+    """Profit per contract after Kalshi's taker fee on n contracts."""
+    n = max(1, int(n))
+    return 1 - px - hedge_px - fee("kalshi", coef, hedge_px, n) / n
+
+
+def select(rules, run, plans, now):
+    """{key: spec} of the orders to have resting, or (None, reason) to cancel everything."""
+    if not run:
+        return None, "no trader run found"
+    if run["status"] != "ok":
+        return None, f"trader status: {run['status']}"
+    if now - lr.epoch(run["ts_utc"]) > lr.STALE_RUN_S:
+        return None, f"trader's last run {run['ts_utc']} is over {lr.STALE_RUN_S // 60} min old (collector stalled?)"
+    ph, pf, al, b = rules["per_hedge"], rules["portfolio"], rules["allowed"], rules["bankroll"]
+    left = b["polymarket_us_start"] - b.get("reserve_polymarket_us", b.get("reserve_per_venue", 0.0))
+    out = {}
+    for p in sorted(plans, key=lambda p: (p.get("event_time") or "9", -float(p["edge_at_plan"]))):
+        if now - lr.epoch(p["placed_ts"]) > lr.STALE_RUN_S or not p.get("event_time"):
+            continue
+        hours = (lr.epoch(p["event_time"]) - now) / 3600
+        # a margin line at 0 is a moneyline whichever way round the pair is
+        kind = market_kind(p["market_type"], float(p["rest_line"] or 1), float(p["hedge_line"] or 1))
+        if p["sport"] not in al["sports"] or kind not in al["market_types"] \
+                or hours > al["enter_only_if_game_starts_within_hours"] \
+                or hours * 60 < al["stop_new_entries_minutes_before_start"]:
+            continue
+        px, hp, coef = float(p["rest_px"]), float(p["hedge_px_at_plan"]), float(p["hedge_fee_coef"])
+        cap = pf["max_cost_per_prop_leg"] if kind == "prop" or live_games.is_prop(p["rest_id"]) else ph["max_cost_per_leg"]
+        n = math.floor(min(float(p["contracts"]), ph["max_contracts"], cap / px, cap / hp, left / px) + 1e-9)
+        if n < ph["min_contracts"]:
+            continue
+        edge = edge_of(px, hp, coef, n) * 100
+        if not ph["min_net_edge_maker_cents"] - 1e-9 <= edge <= ph.get("max_plausible_edge_cents", 15):
+            continue
+        limit = math.floor(min(0.99, hp + ph["max_hedge_slippage_cents"] / 100) * 100 + 1e-6) / 100
+        key = f"R|{p['rest_id']}|{p['rest_raw_side']}|{p['hedge_id']}"
+        out[key] = dict(key=key, ticker=p["hedge_id"], hedge_slug=p["rest_id"], raw_side=p["rest_raw_side"], px=px, count=float(n),
+                        hedge_raw=p["hedge_raw_side"], hedge_limit=limit, hedge_plan=hp, fee_coef=coef, event_time=p["event_time"],
+                        sport=p["sport"], best_bid=float(p["rest_bid"]))
+        left -= n * px
+    return out, ""
+
+
+# ======================================================================================================== venues
+def amount(v):
+    return float((v.get("value") if isinstance(v, dict) else v) or 0)
+
+
+class PmusRest(lr.PmusLive):
+    """Polymarket US with resting orders."""
+
+    def place(self, body):
+        st, d = signed("polymarket_us", "POST", venues.PMUS_API, venues.PMUS_ORDER_PATH, body=body)
+        if st not in (200, 201) or not d.get("id"):
+            return None, 0.0, d.get("error", str(d))
+        return d["id"], float(body["quantity"]), ""  # refused later (e.g. it would trade at once)? new_fills() reads its state
+
+    def cancel(self, order_id, slug):
+        st, d = signed("polymarket_us", "POST", venues.PMUS_API, f"/v1/order/{order_id}/cancel", body={"marketSlug": slug})
+        return st in (200, 201, 202, 204, 400, 404, 409), d  # refused = it ended by itself; either way its state is read until final
+
+    def open_orders(self):
+        st, d = signed("polymarket_us", "GET", venues.PMUS_API, "/v1/orders/open", timeout=4)
+        if st != 200 or "error" in d:
+            raise ApiError(f"polymarket_us open orders: HTTP {st} {str(d)[:200]}")
+        return {o["id"]: o for o in d.get("orders") or []}
+
+    def order(self, order_id):
+        """One order, or None if Polymarket US doesn't know it (yet)."""
+        st, d = signed("polymarket_us", "GET", venues.PMUS_API, f"/v1/order/{order_id}", timeout=4)
+        if st == 404:
+            return None
+        if st != 200:
+            raise ApiError(f"polymarket_us order {order_id}: HTTP {st} {str(d)[:200]}")
+        return d.get("order") or d
+
+
+class KalshiHedge(lr.KalshiLive):
+    """Kalshi with immediate-or-cancel buys."""
+
+    def buy_ioc(self, ticker, raw_side, limit_px, qty, client_id):
+        """-> (filled, avg price of that side, fee, detail). Raises ApiError when it isn't known whether the order arrived."""
+        body = venues.kalshi_order(ticker, raw_side, limit_px, qty)["body"]
+        body["client_order_id"] = client_id
+        st, d = signed("kalshi", "POST", self.base, lr.KPATH + "/portfolio/events/orders", body=body)
+        if st not in (200, 201):
+            return 0.0, None, 0.0, f"refused: {d.get('error', d)}"
+        got = float(d.get("fill_count") or 0)
+        if not got:
+            return 0.0, None, 0.0, f"id={d.get('order_id')}"
+        try:  # the order itself gives cost and fee without a question of whose price it is
+            o = signed("kalshi", "GET", self.base, f"{lr.KPATH}/portfolio/orders/{d['order_id']}", timeout=4)[1]
+            _, avg, paid, detail = self.outcome(o.get("order") or o, limit_px)
+        except (ApiError, KeyError, ValueError):
+            avg, paid, detail = None, None, f"id={d.get('order_id')}"
+        if avg is None:  # can't be worse than the limit
+            avg = limit_px
+            paid = float(d["average_fee_paid"]) * got if d.get("average_fee_paid") else None
+        return got, avg, paid, detail
+
+    @staticmethod
+    def outcome(o, limit_px):
+        got = float(o.get("fill_count_fp") or 0)
+        cost = float(o.get("taker_fill_cost_dollars") or 0) + float(o.get("maker_fill_cost_dollars") or 0)
+        paid = float(o.get("taker_fees_dollars") or 0) + float(o.get("maker_fees_dollars") or 0)
+        return got, (None if not got or not cost else cost / got), paid, f"id={o.get('order_id')}"
+
+    def find(self, ticker, client_id, limit_px):
+        """What became of an order whose reply was lost: like buy_ioc, or None if Kalshi has no such order."""
+        st, d = signed("kalshi", "GET", self.base, lr.KPATH + "/portfolio/orders", {"ticker": ticker, "limit": 50}, timeout=4)
+        if st != 200 or "orders" not in d:
+            raise ApiError(f"kalshi orders: HTTP {st} {str(d)[:200]}")
+        o = next((x for x in d["orders"] if x.get("client_order_id") == client_id), None)
+        if o is None:
+            return None
+        got, avg, paid, detail = self.outcome(o, limit_px)
+        return got, (limit_px if got and avg is None else avg), paid, detail
+
+
+class OrderWatch(threading.Thread):
+    """Reads our open Polymarket US orders every WATCH_S and rings the runner's bell when one filled or ended. It books nothing:
+    the runner reads the order itself, so there is one path that books and hedges a fill."""
+
+    def __init__(self, runner):
+        super().__init__(daemon=True, name="order-watch")
+        self.r, self.up, self.told = runner, False, {}
+
+    def look(self):
+        mine = dict(self.r.resting)
+        if not mine:
+            self.told = {}
+            return
+        open_ = self.r.p.open_orders()
+        ring = False
+        for oid, o in mine.items():
+            now = float(open_[oid].get("cumQuantity") or 0) if oid in open_ else "ended"
+            if self.told.get(oid, 0.0) != now:
+                self.told[oid] = now
+                ring = True
+        self.told = {k: v for k, v in self.told.items() if k in mine}
+        if ring:
+            self.r.bell.set()
+
+    def run(self):
+        while True:
+            try:
+                self.look()
+                self.up = True
+                time.sleep(WATCH_S)
+            except Exception as e:  # noqa: BLE001  (the runner's own reads carry on meanwhile)
+                if self.up:
+                    print(f"{now_iso()} order watch: {e!r}", file=sys.stderr)
+                self.up = False
+                time.sleep(3)
+
+
+# ======================================================================================================== runner
+class ReverseRunner(Runner):
+    rest_venue, hedge_venue = "polymarket_us", "kalshi"
+    TEND_WAITS = (0,)  # the order's own state is read, which doesn't trail
+
+    def __init__(self, data_dir, kalshi, pmus, mode, *a, **kw):
+        if type(kalshi) is lr.KalshiLive:
+            kalshi, pmus = KalshiHedge(), PmusRest()
+        super().__init__(data_dir, kalshi, pmus, mode, *a, **kw)
+
+    @property
+    def rest(self):
+        return self.p
+
+    def rest_mkt(self, o):
+        return o["hedge_slug"]
+
+    def hedge_mkt(self, o):
+        return o["ticker"]
+
+    # ------------------------------------------------------------------ orders
+    def desired(self, src, now):
+        want, why = select(self.rules, *src, now)
+        if want is None:
+            return want, why
+        for o in self.resting.values():
+            w = want.get(o["key"])
+            if w and abs(w["best_bid"] - o["px"]) < 1e-9:
+                # the best bid is our own order: the collector would have us outbid ourselves by a cent every run
+                n = self.sized(w)
+                if n and n["count"] >= o["asked"]:
+                    want[o["key"]] = dict(w, px=o["px"], count=o["base_count"])
+            elif not w and now - o.get("edge_at", 0) < 60 and o.get("edge", -1) * 100 >= self.ph("min_net_edge_maker_cents") - 1e-9:
+                # one more cent wouldn't pay, but the order as it stands still does
+                want[o["key"]] = dict({k: o[k] for k in ("key", "ticker", "hedge_slug", "raw_side", "px", "hedge_raw", "hedge_limit",
+                                                         "hedge_plan", "fee_coef", "event_time", "sport", "best_bid")}, count=o["base_count"])
+        return want, why
+
+    def same_order(self, o, w):
+        return super().same_order(o, w) or (abs(w["px"] - o["px"]) <= 1e-9 and w["count"] > o["asked"])  # keep its place in line
+
+    def over_cap(self, w, held):
+        """Also: one order per Polymarket US market (yes and no in one market would trade with each other), and nothing new in a
+        market until the last order's final state is known."""
+        if w["hedge_slug"] in set(held.values()) | {o["hedge_slug"] for o in self.resting.values()}:
+            return "already in this Polymarket US market"
+        if any(not o.get("final") and w["hedge_slug"] == o["hedge_slug"] for o in self.gone.values()):
+            self.sync_soon(lr.GONE_SETTLE_S)
+            return "its last order just ended"
+        return super().over_cap(w, held)
+
+    def hedge_edge(self, o, hedge_px):
+        return edge_of(o["px"], hedge_px, o["fee_coef"], o["count"])
+
+    def hedge_levels(self, o):
+        """Kalshi's book for buying the hedge side, cheapest first. Kalshi lists bids only: buying YES at p meets a NO bid at 1 - p."""
+        d = lr.public_get(f"{lr.KALSHI_PUBLIC}/markets/{o['ticker']}/orderbook", timeout=4)
+        bids = (d.get("orderbook_fp") or {}).get(("no" if o["hedge_raw"] == "yes" else "yes") + "_dollars") or []
+        return sorted((round(1 - float(p), 4), float(q)) for p, q in bids)
+
+    def rest_body(self, w, now):
+        w.setdefault("base_count", w.get("base", w["count"]))
+        body = venues.pmus_order(w["hedge_slug"], w["raw_side"], w["px"], w["count"], resting=True)["body"]
+        return dict(body, tif="TIME_IN_FORCE_GOOD_TILL_DATE", goodTillTime=now_iso(now + lr.ORDER_LIFE_S))
+
+    def cash_short(self, w):
+        bp = self.call("polymarket_us", self.p.buying_power)  # already net of our open orders
+        b = self.limits["bankroll"]
+        bp -= b.get("reserve_polymarket_us", b.get("reserve_per_venue", 0.0))
+        if w["count"] * w["px"] > bp + 1e-9:
+            return f"Polymarket US buying power ${bp:.2f} < ${w['count'] * w['px']:.2f} for the order"
+        return self.kalshi_short(w)
+
+    def kalshi_cost(self, o, n):
+        return n * o["hedge_limit"] + max(fee("kalshi", o["fee_coef"], p, max(1, math.ceil(n))) for p in (o["hedge_limit"], o["hedge_plan"]))
+
+    # ------------------------------------------------------------------ fills
+    def new_fills(self):
+        """What our orders filled since we last looked. Marks orders whose final state is known."""
+        t, out = self.clock(), []
+        follow = {**{k: o for k, o in self.gone.items() if not o.get("final")}, **self.resting}
+        if not follow:
+            return out
+        open_ = self.call("polymarket_us", self.p.open_orders)
+        for oid, o in follow.items():
+            try:
+                d = open_.get(oid) or self.call("polymarket_us", self.p.order, oid)
+            except ApiError:  # counted by call(); the fills already found in this pass must still be returned
+                continue
+            if d is None:
+                continue
+            cum, state = float(d.get("cumQuantity") or 0), d.get("state")
+            final = state in FINAL or cum >= o["count"] - 1e-9
+            new = round(cum - o["filled"], 4)
+            avg = amount(d.get("avgPx"))
+            if new > 0 and avg and (avg if o["raw_side"] == "yes" else 1 - avg) > o["px"] + 0.005:
+                self.kill(f"order on {o['hedge_slug']} filled at a YES price of {avg}, worse than its {o['raw_side']} price {o['px']}: "
+                          "check the Polymarket US price convention (venues.py)")
+            o["waiting"] = 0.0
+            if new >= 0.01 and (new >= MIN_HEDGE - 1e-9 or final):
+                out.append(dict(fill_id=f"{oid}:{cum:g}", order_id=oid, raw_side=o["raw_side"], px=o["px"], qty=new,
+                                fee=amount(d.get("commissionNotionalTotalCollected")) * new / cum, ts=self.stamp(t)))
+            elif new > 0:
+                o["waiting"] = new
+            if final:
+                if oid in self.resting:
+                    if cum < o["count"] - 1e-9:  # not by us: refused, expired, or cancelled by the exchange
+                        self.log_order("cancel", self.rest_venue, o["hedge_slug"], o["raw_side"], o["px"], round(o["count"] - cum, 2), 1, oid,
+                                       f"ended by Polymarket US: {state}")
+                    self.drop(oid)
+                self.gone[oid]["final"] = True
+            elif oid in self.gone and t - self.gone[oid].get("again", self.gone[oid]["gone"]) > RECANCEL_S:
+                self.gone[oid]["again"] = t
+                try:
+                    self.call("polymarket_us", self.p.cancel, oid, o["hedge_slug"])
+                except ApiError:
+                    pass
+        return out
+
+    @staticmethod
+    def stamp(t):
+        """Now, to the millisecond. Polymarket US's order doesn't say when it filled, so hedge times count from our noticing it."""
+        return now_iso(t)[:-1] + f".{int(t % 1 * 1000):03d}Z"
+
+    def not_yet_booked(self, venue, market):
+        if venue != "polymarket_us":
+            return 0.0
+        return sum(o.get("waiting", 0.0) * (1 if o["raw_side"] == "yes" else -1)
+                   for o in [*self.resting.values(), *self.gone.values()] if o["hedge_slug"] == market)
+
+    # ------------------------------------------------------------------ hedges
+    def buy_hedge(self, x):
+        o = x["o"]
+        if x.get("sent_id"):  # an earlier try got no answer: find out what it did before sending another
+            res = self.call("kalshi", self.k.find, o["ticker"], x["sent_id"], o["hedge_limit"])
+            if res is None and self.clock() - x["sent_at"] < LOOKUP_AFTER_S:
+                return 0.0, None, 0.0, "waiting to learn what the last try did"
+            x.pop("sent_id")
+            if res is not None:
+                return self.paid(o, res)
+        qty = math.floor(round(x["left"] * 100, 4)) / 100
+        if x.get("whole") and qty >= 1:
+            qty = float(math.floor(qty))
+        x["sent_id"], x["sent_at"] = str(uuid.uuid4()), self.clock()
+        self.save()
+        res = self.call("kalshi", self.k.buy_ioc, o["ticker"], o["hedge_raw"], o["hedge_limit"], qty, x["sent_id"])
+        x.pop("sent_id")
+        if "refused" in str(res[3]) and qty > 1 and qty != math.floor(qty):
+            x["whole"] = True  # this market may not take fractions: hedge the whole contracts, the rest is a small leftover
+        return self.paid(o, res)
+
+    def paid(self, o, res):
+        """The cash is gone from that exchange until the balance is read again."""
+        got, avg, cost, _ = res
+        if got and self.k_cash and self.shards.get(o["ticker"]) in self.k_cash:
+            self.k_cash[self.shards[o["ticker"]]] -= got * avg + (cost or 0.0)
+        return res
+
+    def settlement(self, market):
+        if live_games.game_of(market) is None:
+            return super().settlement(market)
+        return pmus_settlement(market)
+
+
+def pmus_settlement(slug):
+    """What YES paid on a settled Polymarket US market (0..1), or None if it hasn't settled."""
+    try:
+        s = lr.public_get(f"{lr.PMUS_GATEWAY}/v1/markets/{slug}/settlement", timeout=3).get("settlement")
+        return None if s is None else float(s)
+    except Exception:  # noqa: BLE001
+        return None

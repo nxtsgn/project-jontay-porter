@@ -81,14 +81,26 @@ def describe(ticker):
     return de.game_names(ticker)[0] or ticker, f"{text} ({league})" if league else text
 
 
+def opposite(side):
+    return {"yes": "no", "no": "yes"}.get(side, side)
+
+
+def on_kalshi_terms(r):
+    """(Kalshi ticker, side) that describe an order-log row. An order resting on Polymarket US is worded by the Kalshi market that
+    hedges it: we are on the other side of the hedge. (The venues' own yes/no can point opposite ways, so its own side won't do.)"""
+    m = re.search(r"hedge (KX\S+) (yes|no)", r.get("detail") or "")
+    return (m[1], opposite(m[2])) if r.get("venue") == "polymarket_us" and m else (r["market"], r["side"])
+
+
 def fill_table(rows):
     """One row per Kalshi fill, counted conservatively (live_results.per_fill adds up retries)."""
     out = []
     for x in live_results.per_fill(rows):
         a, left, locked = x["first"], round(x["left"], 2), x["locked"]
-        who, market = describe(x["ticker"])
+        who, market = describe(live_results.pair(x["ticker"], a["hedge_market"])[0])
+        side = x["side"] if live_results.on_kalshi(x["ticker"]) else opposite(a["hedge_side"])
         out.append(dict(
-            fill_time=_iso(x["filled_at"]), who=who, market=market, ticker=x["ticker"], side=x["side"], fill_price=x["px"],
+            fill_time=_iso(x["filled_at"]), who=who, market=market, ticker=x["ticker"], side=side, fill_price=x["px"],
             filled=round(x["qty"], 2), hedge_market=a["hedge_market"], hedge_side=a["hedge_side"],
             hedge_price=round(x["spend"] / x["hedged"], 4) if x["hedged"] else "", hedged=round(x["hedged"], 2), unhedged=left,
             seconds_to_hedge=x["rows"][-1]["seconds_to_hedge"] if not left and len(x["rows"]) == 1 else "",
@@ -100,7 +112,7 @@ def fill_table(rows):
 
 
 def order_table(rows, fills, as_of):
-    """One row per order sent to Kalshi, with what became of it as of the bot's last heartbeat."""
+    """One row per resting order sent (to Kalshi, or since 2026-12-27 to Polymarket US), with what became of it as of the bot's last heartbeat."""
     got = defaultdict(float)
     for f in fills:
         got[f["order_id"]] += f["filled"]
@@ -110,7 +122,8 @@ def order_table(rows, fills, as_of):
     for r in rows:
         if r["action"] != "place":
             continue
-        who, market = describe(r["market"])
+        kalshi, side = on_kalshi_terms(r)
+        who, market = describe(kalshi)
         qty, filled = _f(r["qty"]), round(got.get(r["order_id"], 0.0), 2) if r["order_id"] else 0.0
         ends = _iso(_t(r["ts"]) + ORDER_LIFE)
         sweep = next((s for s in sweeps if r["ts"] <= s["ts"] <= ends), None)
@@ -129,7 +142,7 @@ def order_table(rows, fills, as_of):
             state = "Resting"
         if filled and state != "Filled":
             state += ", part filled"
-        out.append(dict(sent_at=r["ts"], who=who, market=market, ticker=r["market"], side=r["side"], price=r["price"],
+        out.append(dict(sent_at=r["ts"], who=who, market=market, ticker=r["market"], side=side, price=r["price"],
                         contracts=qty, cost=round(qty * _f(r["price"]), 2), filled=filled, state=state, why=why,
                         order_id=r["order_id"] or f"none-{r['ts']}"))
     return sorted(out, key=lambda r: r["sent_at"], reverse=True)
@@ -141,9 +154,9 @@ def skip_table(rows):
         if "no edge" in d:
             return "The hedge price had moved, no profit left"
         if "buying power" in d:
-            return "Not enough Polymarket US cash for the hedge"
+            return "Not enough Polymarket US cash"
         if "hedge book" in d:
-            return "Couldn't read the Polymarket US order book"
+            return "Couldn't read the hedge's order book"
         if "(limit" in d:
             return "At the limit for open hedges on one game" if "this game" in d else \
                 "At the limit for player props" if "props" in d else "At the limit for open hedges"
