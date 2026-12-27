@@ -70,7 +70,8 @@ def funds(f):
             f"2. Everything filled while resting on Polymarket US (since Dec 27) adds up to **+${f['total']:.2f}** after fees and losses. "
             "Earlier trades aren't in that number.\n"
             f"3. It is still skipping orders for lack of cash. In the last day:\n{where}\n\n"
-            f"More cash won't help the {f['full']} markets last skipped because the bot already had its maximum number of orders waiting.\n\n"
+            + (f"More cash won't help another {f['full']} markets, last skipped because the bot already had its maximum number of orders "
+               "waiting.\n\n" if f["full"] else "") +
             "The plan was to start small, with about $10 where the most markets are skipped. On Kalshi it only counts on the right exchange. "
             "Good results so far don't promise more, and nothing changes unless you decide to add money.")
 

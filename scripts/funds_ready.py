@@ -3,7 +3,7 @@
   2. everything filled in that direction adds up to more than $0, counted like the loss stops do (live_results.value)
   3. cash is still short: for MARKETS or more markets, the bot's latest decision in the last day was a skip for lack of cash
 hedger.py asks before each copy of the logs and nothing is remembered, so the email only goes out while the test is true.
-stop_alert.py sends it once. This only reads: it never moves money and never touches the live bot."""
+stop_alert.py sends it once, from its hourly check. This only reads: it never moves money and never touches the live bot."""
 import csv
 import json
 import re
@@ -44,7 +44,8 @@ def check(data_dir, now):
     last = {}  # market -> why it was last skipped, "" if it was placed after all
     with (d / "live_orders.csv").open(newline="") as fh:
         for r in csv.DictReader(fh):
-            if r["ts"] >= day and r["mode"] == "live" and r["venue"] == "polymarket_us" and r["action"] in ("skip", "place"):
+            if r["ts"] >= day and r["mode"] == "live" and r["venue"] == "polymarket_us" and \
+                    (r["action"] == "skip" or r["action"] == "place" and r["ok"] == "1"):
                 last[r["market"]] = r["detail"] if r["action"] == "skip" else ""
     short = Counter(w for w in map(cash_short, last.values()) if w)
     hedged = all(not x["left"] for o in big[-FILLS:] for x in o)

@@ -89,7 +89,7 @@ class Funds(unittest.TestCase):
         self.put([fill(i) for i in range(10)])
         with (self.d / "live_orders.csv").open("a", newline="") as fh:
             csv.DictWriter(fh, lr.ORDER_FIELDS).writerows(
-                [dict(ts="2026-12-29T12:05:00Z", mode="live", action="place", venue="polymarket_us", market="m0", detail="hedge"),
+                [dict(ts="2026-12-29T12:05:00Z", mode="live", action="place", venue="polymarket_us", market="m0", ok=1, detail="hedge"),
                  dict(ts="2026-12-29T12:05:00Z", mode="live", action="skip", venue="polymarket_us", market="m1", detail="30 orders waiting (limit 30)")])
         c = fr.check(self.d, NOW)
         self.assertEqual((c["ready"], sum(c["short"].values()), c["full"]), (False, 4, 1))
@@ -107,16 +107,15 @@ class Funds(unittest.TestCase):
         for k, v in (("user.name", "t"), ("user.email", "t@t")):
             self.git("config", k, v, cwd=top / "repo")
         self.git("remote", "add", "origin", str(top / "remote"), cwd=top / "repo")
-        g = Paged()
+        g, starts = Paged(), set()
 
         def step(fills, **status):
             self.put(fills, ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
             (self.d / "live_status.json").write_text(json.dumps(dict(dict(at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                                                                           mode="live", killed=None), **status)))
             hedger.push_private(self.d, top / "repo")
-            r = subprocess.run(["git", "show", "alert:live_status.json"], cwd=top / "remote", capture_output=True, text=True)
-            if r.returncode:  # nothing pushed to start the emails
-                return
+            starts.add(subprocess.run(["git", "rev-parse", "-q", "--verify", "alert"], cwd=top / "remote", capture_output=True, text=True).stdout)
+            r = subprocess.run(["git", "show", "main:live_status.json"], cwd=top / "remote", capture_output=True, text=True, check=True)
             run = top / "run"
             run.mkdir(exist_ok=True)
             (run / "live_status.json").write_text(r.stdout)
@@ -139,7 +138,11 @@ class Funds(unittest.TestCase):
             step(good)
             step(good[:9])
             step(good)
+            for _ in range(3):
+                step(good[:9])
+                step(good)
         self.assertEqual(g.emails[stops + 1:], ["The bot has met the test for adding money"])
+        self.assertEqual(len(starts), 2)  # the stop and the restart: this email never starts the workflow, which has limited free minutes
 
     def test_said_once(self):
         self.put([fill(i) for i in range(10)])

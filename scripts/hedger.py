@@ -321,7 +321,7 @@ def push_private(data_dir, repo=None):
     for name in SHARED_PRIVATELY:
         if (Path(data_dir) / name).exists():
             shutil.copyfile(Path(data_dir) / name, repo / name)
-    try:  # add "time to consider adding money" to the copied status once its test has passed
+    try:  # add "time to consider adding money" to the copied status while its test is true: the hourly check emails it
         import funds_ready
         s = json.loads((repo / "live_status.json").read_text())
         f = funds_ready.notice(data_dir, s)
@@ -357,9 +357,8 @@ def push_alert(repo):
     sent = repo / ".git" / "alert-sent"
     # with the time: a live bot that went quiet is reported from here; the hourly check from outside is for when this program is down too
     # From the commit, which is what GitHub will see: the file can be newer if git couldn't add it (a leftover lock)
-    s = json.loads(git("show", "HEAD:live_status.json", cwd=repo).stdout)
-    p = stop_alert.problem(s, datetime.now(timezone.utc))
-    key = p[0] if p else "ok +funds" if s.get("funds") else "ok"
+    p = stop_alert.problem(json.loads(git("show", "HEAD:live_status.json", cwd=repo).stdout), datetime.now(timezone.utc))
+    key = p[0] if p else "ok"
     if key == (sent.read_text() if sent.exists() else "ok"):
         return
     # a commit of its own: pushing one the branch already has would not start the email
