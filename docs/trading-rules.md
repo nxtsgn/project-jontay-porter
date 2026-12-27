@@ -28,8 +28,9 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
 
 ## Each trade
 - **Max $5 per leg** (one side of a hedge on one venue, per order), props included ($25 from Dec 24 to 27, 2026; $10, props
-  $5, before that). You chose $5 for more fills: the same cash covers more markets, and in the Dec 10–25 paper replay $5 with
-  a 1¢ minimum filled 29 orders against 12 at $25 with 2¢. The contract cap is 2,500, so in practice the $5, the hedge's depth
+  $5, before that). You chose $5 for more fills: the same cash covers more markets. In the Dec 10–25 paper replay, with cash
+  split across Kalshi's exchanges as it really is, $5 with a 1¢ minimum filled 24 orders against 10 at $25 with 2¢. Both lost
+  money in that replay ($5 lost less), so expect more fills, not proven profit. The contract cap is 2,500, so in practice the $5, the hedge's depth
   and the cash decide the size (50 contracts until Dec 24, 25 until Dec 8). **Worst cases:** one order that can't be hedged
   can lose up to about $5 × the bet-size multiplier (up to $15 at 3×). Several orders on one game can fill one-sided at
   the same moment (the 2-per-game limit used to stop that), so the real ceiling is the Kalshi cash on that exchange. A
