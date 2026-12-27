@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 QUIET_MIN = 30  # the server copies the status every 10 min
 ARIZONA = timezone(timedelta(hours=-7))
 MARK = "<!-- jontay-alert "
+FUNDS_MARK = "<!-- jontay-funds -->"
 DOC = "https://github.com/nxtsgn/project-jontay-porter/blob/main/docs/trading-rules.md#changing-or-restarting-the-live-bot"
 
 
@@ -60,6 +61,38 @@ def problem(s, now=None):
     return None
 
 
+def funds(f):
+    """(title, text) of the one email that says the agreed test for adding money has passed (funds_ready.py)."""
+    where = "\n".join(f"- {k}: {n} markets" for k, n in f["short"].items())
+    return ("The bot has met the test for adding money",
+            f"All three things we agreed on are now true ({az(f['at'])}):\n\n"
+            f"1. **{f['fills']} orders really filled** for one contract or more, in {f['games']} different games, and the last 10 were all hedged.\n"
+            f"2. Everything filled while resting on Polymarket US (since Dec 27) adds up to **+${f['total']:.2f}** after fees and losses. "
+            "Earlier trades aren't in that number.\n"
+            f"3. It is still skipping orders for lack of cash. In the last day:\n{where}\n\n"
+            + (f"More cash won't help another {f['full']} markets, last skipped because the bot already had its maximum number of orders "
+               "waiting.\n\n" if f["full"] else "") +
+            "The plan was to start small, with about $10 where the most markets are skipped. On Kalshi it only counts on the right exchange. "
+            "Good results so far don't promise more, and nothing changes unless you decide to add money.")
+
+
+def tell_funds(f, issues, api, owner):
+    """Once: any earlier issue about it, open or closed, means it was sent."""
+    if f and not any(FUNDS_MARK in (i.get("body") or "") for i in issues):
+        title, text = funds(f)
+        api("POST", "/issues", {"title": title, "body": f"@{owner} {text}\n\n{FUNDS_MARK}"})
+
+
+def all_issues(api):
+    out, page = [], 1
+    while True:
+        got = api("GET", f"/issues?state=all&per_page=100&page={page}")
+        out += got
+        if len(got) < 100:
+            return out
+        page += 1
+
+
 def act(p, issues, api, owner):
     """Bring the open alert issue in line with the problem (or with none)."""
     mine = [i for i in issues if MARK in (i.get("body") or "")]
@@ -86,13 +119,17 @@ def main():
             "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}", "Accept": "application/vnd.github+json"})
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read() or "null")
+    f = None
     try:
         with open("live_status.json") as fh:
-            p = problem(json.load(fh), datetime.now(timezone.utc))
+            s = json.load(fh)
+        p, f = problem(s, datetime.now(timezone.utc)), s.get("funds")
     except Exception as e:  # noqa: BLE001  (not being able to tell is worth an email too)
         p = ("unreadable", "Can't read the bot's status", f"live_status.json is missing or damaged: {e!r}")
     print(p and p[:2])
     act(p, api("GET", "/issues?state=open&per_page=100"), api, os.environ["GITHUB_REPOSITORY_OWNER"])
+    if f and not p:  # never next to a problem
+        tell_funds(f, all_issues(api), api, os.environ["GITHUB_REPOSITORY_OWNER"])
 
 
 if __name__ == "__main__":
