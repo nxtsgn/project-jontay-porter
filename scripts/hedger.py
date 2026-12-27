@@ -32,6 +32,7 @@ import csv
 import io
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -322,10 +323,11 @@ def push_private(data_dir, repo=None):
             shutil.copyfile(Path(data_dir) / name, repo / name)
     try:  # add "time to consider adding money" to the copied status once its test has passed
         import funds_ready
-        f = funds_ready.latched(data_dir)
-        if f:
-            s = json.loads((repo / "live_status.json").read_text())
-            (repo / "live_status.json").write_text(json.dumps(dict(s, funds=f), indent=1) + "\n")
+        s = json.loads((repo / "live_status.json").read_text())
+        f = funds_ready.notice(data_dir, s)
+        if f:  # written aside first: a half-written status would hold up the stop alerts
+            (repo / ".git" / "status-with-funds").write_text(json.dumps(dict(s, funds=f), indent=1) + "\n")
+            os.replace(repo / ".git" / "status-with-funds", repo / "live_status.json")
     except Exception as e:  # noqa: BLE001  (never at the cost of the logs or the stop alerts)
         print(f"WARN funds check: {e!r}", file=sys.stderr)
     for src, dst in ALERT_FILES.items():

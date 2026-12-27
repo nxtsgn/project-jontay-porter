@@ -66,9 +66,11 @@ def funds(f):
     where = "\n".join(f"- {k}: {n} markets" for k, n in f["short"].items())
     return ("The bot has met the test for adding money",
             f"All three things we agreed on are now true ({az(f['at'])}):\n\n"
-            f"1. **{f['fills']} real fills** of one contract or more, and the last 10 were all hedged.\n"
-            f"2. Those trades add up to **+${f['total']:.2f}** after fees and losses.\n"
+            f"1. **{f['fills']} orders really filled** for one contract or more, in {f['games']} different games, and the last 10 were all hedged.\n"
+            f"2. Everything filled while resting on Polymarket US (since Dec 27) adds up to **+${f['total']:.2f}** after fees and losses. "
+            "Earlier trades aren't in that number.\n"
             f"3. It is still skipping orders for lack of cash. In the last day:\n{where}\n\n"
+            f"More cash won't help the {f['full']} markets last skipped because the bot already had its maximum number of orders waiting.\n\n"
             "The plan was to start small, with about $10 where the most markets are skipped. On Kalshi it only counts on the right exchange. "
             "Good results so far don't promise more, and nothing changes unless you decide to add money.")
 
@@ -78,6 +80,16 @@ def tell_funds(f, issues, api, owner):
     if f and not any(FUNDS_MARK in (i.get("body") or "") for i in issues):
         title, text = funds(f)
         api("POST", "/issues", {"title": title, "body": f"@{owner} {text}\n\n{FUNDS_MARK}"})
+
+
+def all_issues(api):
+    out, page = [], 1
+    while True:
+        got = api("GET", f"/issues?state=all&per_page=100&page={page}")
+        out += got
+        if len(got) < 100:
+            return out
+        page += 1
 
 
 def act(p, issues, api, owner):
@@ -116,7 +128,7 @@ def main():
     print(p and p[:2])
     act(p, api("GET", "/issues?state=open&per_page=100"), api, os.environ["GITHUB_REPOSITORY_OWNER"])
     if f and not p:  # never next to a problem
-        tell_funds(f, api("GET", "/issues?state=all&per_page=100"), api, os.environ["GITHUB_REPOSITORY_OWNER"])
+        tell_funds(f, all_issues(api), api, os.environ["GITHUB_REPOSITORY_OWNER"])
 
 
 if __name__ == "__main__":
