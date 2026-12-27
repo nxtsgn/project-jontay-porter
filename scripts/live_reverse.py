@@ -501,10 +501,16 @@ class ReverseRunner(Runner):
 
     def cancel_one(self, oid, why):
         """A cancel that keeps failing (it isn't sent at all just after a 429) becomes a cancel-all, which always goes out."""
+        if oid not in self.resting:  # a cancel-all a moment ago took it down too
+            return
         super().cancel_one(oid, why)
-        o = self.resting.get(oid)
-        if o and self.clock() - o.setdefault("cancel_since", self.clock()) > BLIND_CANCEL_S:
-            self.cancel_everything(f"a cancel didn't get through: {why}")
+        o, t = self.resting.get(oid), self.clock()
+        if o:
+            if t - o.get("cancel_failed", 0) > 45:  # retries come within 20 s: an older failure was another occasion
+                o["cancel_since"] = t
+            o["cancel_failed"] = t
+            if t - o["cancel_since"] > BLIND_CANCEL_S:
+                self.cancel_everything(f"a cancel didn't get through: {why}")
 
     def read_ended(self, oid):
         try:
