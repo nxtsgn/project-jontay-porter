@@ -219,7 +219,9 @@ class ReverseRunner(Runner):
             held = self.held(strict=False)
         except Exception:  # noqa: BLE001  (sync() refuses new orders by itself then)
             held = {}
-        want, why = select(self.rules, *src, now, taken={*held, *held.values()})
+        # a market with an order still up stays in the plan even when part of it has filled, or the rest would be cancelled
+        up = {m for o in self.resting.values() for m in (o["ticker"], o["hedge_slug"])}
+        want, why = select(self.rules, *src, now, taken={*held, *held.values()} - up)
         if want is None:
             return want, why
         for o in self.resting.values():
@@ -297,7 +299,8 @@ class ReverseRunner(Runner):
                 continue
             final = state in FINAL or cum >= o["count"] - 1e-9
             new = round(cum - o["filled"], 4)
-            if new > 0 and avg and (avg if o["raw_side"] == "yes" else 1 - avg) > o["px"] + 0.005:
+            # the docs don't say if avgPx is the yes price or our side's; matching our price either way is right
+            if new > 0 and avg and (avg if o["raw_side"] == "yes" else 1 - avg) > o["px"] + 0.005 and abs(avg - o["px"]) > 0.005:
                 self.kill(f"order on {o['hedge_slug']} filled at a YES price of {avg}, worse than its {o['raw_side']} price {o['px']}: "
                           "check the Polymarket US price convention (venues.py)")
             o["waiting"] = 0.0

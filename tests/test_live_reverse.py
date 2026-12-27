@@ -257,6 +257,12 @@ class Fills(Base):
             self.r.poll_fills()
         self.assertEqual([h[3] for h in self.k.hedges], [3.0, 4.5, 1.5])
 
+    def test_rest_of_a_partly_filled_order_stays_up(self):
+        self.p.fill("p1", 3)
+        self.r.poll_fills()
+        self.r.sync()
+        self.assertEqual((list(self.r.resting), len(self.p.bodies)), (["p1"], 1))
+
     def test_slivers_wait(self):
         self.p.fill("p1", 0.4)
         self.r.poll_fills()

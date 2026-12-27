@@ -151,7 +151,7 @@ def order_table(rows, fills, as_of):
 def skip_table(rows):
     """Orders the trader picked but the live runner didn't send, by reason."""
     def short(d):
-        if "no edge" in d:
+        if "no edge" in d or "over its limit" in d:
             return "The hedge price had moved, no profit left"
         if "buying power" in d:
             return "Not enough Polymarket US cash"
