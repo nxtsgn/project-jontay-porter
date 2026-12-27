@@ -341,7 +341,8 @@ class ReverseRunner(Runner):
                 top = max(games, key=games.get)
                 oid = [k for k, o in mine.items() if live_games.game_of(o["hedge_slug"]) == top][-1]
                 self.cancel_one(oid, "not enough Kalshi cash left to hedge it")
-                if oid in self.resting:  # the cancel didn't get through: tried again within a minute
+                if oid in self.resting:  # the cancel didn't get through: tried again on the next pass
+                    self.spent = True
                     break
                 self.gone[oid]["trimmed"] = True  # or it would go on counting until its final state is read
 

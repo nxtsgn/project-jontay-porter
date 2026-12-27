@@ -71,7 +71,7 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
 
 ## Across all trades
 - **No practical limit on hedges open** (1,000; it was 12 in total and 2 per game until Dec 24, 6 until Dec 8). What limits it
-  is the bankroll per venue and the cash on each venue. The live bot still counts every market with an
+  is the bankroll per venue and the cash on each venue (while orders wait on Polymarket US: 30 waiting orders and the real cash). The live bot still counts every market with an
   order waiting, a fill whose game isn't over, or a real position on either venue. Your own positions in markets it has never
   sent an order for don't count. A market it already holds never gets a second order. If it can't read its positions, it places nothing new.
 - **Unhedged exposure** (a leg that filled but isn't hedged yet) over **$5 total** pauses new orders (one

@@ -322,6 +322,18 @@ class HedgeCash(Base):
             self.r.poll_fills()
         self.assertEqual((len(self.r.resting), self.r.killed), (1, None))
 
+    def test_failed_cancel_is_tried_again_on_the_next_pass(self):
+        self.k.cash_by_shard = {3: 12.0}
+        self.plans = [plan(i) for i in range(4)]
+        self.r.sync()
+        self.p.fill("p1", 9)
+        real, self.p.cancel = self.p.cancel, lambda *a: (_ for _ in ()).throw(lr.ApiError("down"))
+        self.r.poll_fills()
+        self.assertEqual(len(self.r.resting), 3)
+        self.p.cancel = real
+        self.r.poll_fills()
+        self.assertEqual((len(self.r.resting), self.r.killed), (1, None))
+
     def test_requests_are_spaced(self):
         import time
         t = time.monotonic()
