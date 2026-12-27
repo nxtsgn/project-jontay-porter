@@ -172,7 +172,8 @@ class ApiError(Exception):
 
 class Busy(ApiError):
     """Polymarket US said "too many requests" while the bot rests orders there. Not counted toward the 3-in-a-row kill: the requests
-    slow down, and live_reverse.blind() decides how long the bot may go without seeing its orders."""
+    slow down, and live_reverse.blind() decides how long
+    the bot may go without seeing its orders."""
 
 
 def signed(venue, method, base, path, query=None, body=None, timeout=10):
@@ -1137,6 +1138,9 @@ class Runner:
         row = (self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"])
         try:
             oid, remaining, err = self.call(self.rest_venue, self.rest.place, self.rest_body(w, now))
+        except Busy as e:  # turned away at the door: no order was made
+            self.log_order("place", *row, 0, detail=f"refused: {e}")
+            return
         except ApiError as e:
             # no answer: the order may be resting without us knowing its id. Cancel everything; reconcile() catches a fill
             self.log_order("place", *row, 0, detail=f"hedge {self.hedge_mkt(w)} {w['hedge_raw']} no answer: {e}")
@@ -1508,6 +1512,7 @@ def main():
     if reverse:
         import live_reverse
         k, p = live_reverse.KalshiHedge(), live_reverse.PmusRest()
+        live_games.before = lambda url: p.pace() if url.startswith(live_games.PMUS) else None
         r = live_reverse.ReverseRunner(a.data_dir, k, p, mode, rules, source=live_reverse.git_source)
     else:
         r = Runner(a.data_dir, k, p, mode, rules)

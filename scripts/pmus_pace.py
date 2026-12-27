@@ -1,8 +1,8 @@
 """One slow lane to Polymarket US for the practice programs on the server (on() is called by hedger.py only).
 
-Polymarket US counts requests per address, and the live bot shares the server's address. On 2026-12-27 19:04 UTC the bot was refused
-(HTTP 429) for several seconds and stopped itself while the practice hedger was reading up to 70 books every 5 seconds, 4 at a time.
-Elsewhere (the collector on GitHub) nothing changes: pace() returns at once."""
+The live bot runs at the same address. On 2026-12-27 19:04 UTC Polymarket US refused it (HTTP 429) for several seconds and it stopped
+itself, while the practice hedger was reading dozens of books every 5 seconds, 4 at a time. That it counts both together is likely,
+not proven. Elsewhere (the collector on GitHub) nothing changes: pace() returns at once."""
 import threading
 import time
 
@@ -22,6 +22,11 @@ def pace(url):
         with _lock:
             time.sleep(max(0.0, _next - time.monotonic()))
             _next = max(_next, time.monotonic()) + PACE_S
+
+
+def holding():
+    """Refused a moment ago: skip what can be skipped."""
+    return _on and _next - time.monotonic() > 1
 
 
 def refused(url, e):

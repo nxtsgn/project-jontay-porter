@@ -159,6 +159,8 @@ def hedges(rows, ts, contracts=50, max_spread=0.10, min_net=0.0):
 
 # ---------------------------------------------------------------- order-book depth (contracts available at the quoted ask)
 def _get(url):
+    if "polymarket.us" in url and pmus_pace.holding():
+        return None
     pmus_pace.pace(url)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:

@@ -100,6 +100,11 @@ def slippage():
     return float(rule("max_hedge_slippage_cents", 3.0)) / 100
 
 
+def quick_levels(o):
+    """One try at a hedge's book, none just after a refusal: the next poll comes in 5 s. [] = not read."""
+    return [] if pmus_pace.holding() else hedge_levels(o, tries=1)
+
+
 class Hedger:
     """Watches EVERY resting order the planner made each run (maker_plans.csv), not only the ones the practice trader
     picked (chosen=1, at the trader's size; others at the plan's size), so there are ~3x more fills to measure. Fills come
@@ -216,7 +221,7 @@ class Hedger:
             if live:
                 batch = [live[(self.rr + i) % len(live)] for i in range(min(10, len(live)))]
                 self.rr = (self.rr + len(batch)) % max(1, len(live))
-                for o, lv in zip(batch, self.pool.map(hedge_levels, batch)):
+                for o, lv in zip(batch, self.pool.map(quick_levels, batch)):
                     self.check_hedge(o, t, lv)
 
     def match(self, trades, open_):

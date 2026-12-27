@@ -298,7 +298,7 @@ class HedgeCash(Base):
         self.r.poll_fills()
         self.refuse()
         self.p.fill("p1", 4)  # unseen
-        for _ in range(5):
+        for _ in range(6):
             self.t[0] += 1.5
             self.r.guarded(self.r.poll_fills)
         self.assertEqual((self.r.killed, self.r.resting, self.p.cancel_alls), (None, {}, 1))
@@ -310,16 +310,77 @@ class HedgeCash(Base):
         self.r.poll_fills()
         self.assertEqual([h[3] for h in self.k.hedges], [4])
 
+    def test_a_full_fill_whose_own_read_is_refused(self):
+        """The open list can still be read, but the order that left it can't: that is blindness too."""
+        self.plans = [plan(i) for i in range(3)]
+        self.r.sync()
+        self.r.poll_fills()
+        self.p.fill("p1", 9)
+        self.p.order = lambda oid: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
+        for _ in range(6):
+            self.t[0] += 1.5
+            self.r.poll_fills()
+        self.assertEqual((self.r.killed, self.r.resting, self.p.cancel_alls), (None, {}, 1))
+        order = []
+        self.p.order = lambda oid: order.append(oid) or P.order(self.p, oid)
+        self.refuse()  # only that one read gets through
+        self.r.poll_fills()
+        self.assertEqual((order[0], len(self.k.hedges)), ("p1", 1))
+
     def test_a_long_sync_is_not_blindness(self):
-        """The watch thread read the orders while the main loop was busy elsewhere."""
         self.r.sync()
         self.r.poll_fills()
         self.t[0] += 30
-        rv.OrderWatch(self.r).look()
         self.refuse()
-        self.t[0] += 1
-        self.r.guarded(self.r.poll_fills)
+        self.r.poll_fills()
         self.assertEqual(self.p.cancel_alls, 0)
+
+    def test_the_watch_steps_aside_after_a_refusal(self):
+        self.r.sync()
+        self.refuse()
+        w = rv.OrderWatch(self.r)
+        w.look()
+        self.assertEqual(self.r.blind_since, self.t[0])
+        self.refuse(False)
+        self.p.open_orders = mock.Mock(side_effect=self.p.open_orders)
+        w.look()
+        self.assertEqual((self.p.open_orders.call_count, self.r.bell.is_set()), (0, True))
+        self.r.poll_fills()
+        self.assertIsNone(self.r.blind_since)
+
+    def test_a_cancel_that_keeps_failing_becomes_a_cancel_all(self):
+        self.r.sync()
+        self.p.cancel = lambda *a: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
+        self.book = [(0.75, 500.0)]
+        self.r.reprice()
+        self.assertEqual((len(self.r.resting), self.p.cancel_alls), (1, 0))
+        self.t[0] += 10
+        self.p.cancel_all = mock.Mock(return_value=(True, {}))
+        self.r.reprice()
+        self.assertEqual((self.r.resting, self.p.cancel_all.call_count), ({}, 1))
+
+    def test_a_refused_placement(self):
+        self.p.place = lambda body: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
+        self.r.errors["polymarket_us"] = 2
+        self.r.place(self.r.sized(list(self.r.desired(self.r.source(), self.t[0])[0].values())[0]), self.t[0])
+        self.assertEqual((self.r.lost_until, self.p.cancel_alls, self.r.resting), (0, 0, {}))
+        self.assertEqual(self.rows("live_orders.csv")[-1]["detail"][:8], "refused:")
+
+    def test_orders_of_the_last_process_while_refused(self):
+        """cancel_all failed at the start: it is tried again every few seconds."""
+        self.r.sync()
+        self.r = self.make()
+        self.r.lost()
+        self.refuse()
+        real, self.p.cancel_all = self.p.cancel_all, mock.Mock(return_value=(False, {}))
+        for _ in range(12):
+            self.t[0] += 1.5
+            self.r.poll_fills()
+        self.assertGreaterEqual(self.p.cancel_all.call_count, 3)
+        self.p.cancel_all = real
+        self.t[0] += 3
+        self.r.poll_fills()
+        self.assertEqual(self.p.open_orders.__name__ and [o["state"] for o in self.p.o.values()], ["ORDER_STATE_CANCELED"])
 
     def test_other_errors_still_kill(self):
         self.r.sync()
@@ -616,7 +677,7 @@ class TooManyRequests(unittest.TestCase):
         self.assertRaises(lr.Busy, self.p.open_orders)
         for fn in (self.p.open_orders, self.p.buying_power, self.p.positions, lambda: self.p.order("a"), lambda: self.p.cancel("a", "m")):
             self.assertRaises(lr.Busy, fn)
-        self.assertEqual(self.p.place({"quantity": 5})[0], None)  # known not to have arrived: no "lost order" alarm
+        self.assertRaises(lr.Busy, self.p.place, {"quantity": 5})
         self.assertEqual(len(self.sent), 1)
         self.now[0] += 2.1
         self.assertRaises(lr.Busy, self.p.open_orders)

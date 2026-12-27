@@ -64,6 +64,8 @@ def _ts(s):
 def _get(url, params=None):
     if params:
         url += "?" + urllib.parse.urlencode(params)
+    if "polymarket.us" in url and pmus_pace.holding():
+        return None
     pmus_pace.pace(url)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=15) as r:
@@ -141,10 +143,12 @@ class GapScanner:
 
     # episodes -------------------------------------------------------------------------------------------------
     def poll(self):
-        if not self.watch:
+        if not self.watch or pmus_pace.holding():
             return
         t0 = time.time()
         q = self.quotes()
+        if pmus_pace.holding():  # refused halfway: an unread price isn't a closed gap
+            return
         t = now_utc()
         cap_leg, max_c, plausible = rules()
         for r in self.watch:

@@ -32,7 +32,8 @@ LOOKUP_AFTER_S = 2.0  # a hedge whose reply was lost counts as "never arrived" o
 PACE_S = 0.08  # between two requests to Polymarket US: it allows about 20-25 a second, and refuses (429) beyond that
 READS, CANCELS = 5, 5  # ended orders read, and orders trimmed, per pass (1.5 s): many can end at once
 HOLDS_S = (2, 3)  # after "too many requests" (HTTP 429): no reads for this long, the first time and every time after
-BLIND_CANCEL_S, BLIND_KILL_S = 6, 60  # our orders couldn't be read for this long because of it: cancel them all; stop the bot
+BLIND_CANCEL_S, BLIND_KILL_S = 6, 60  # no complete look at our orders for this long because of it: cancel them all; stop the bot
+UNREAD_S = 30  # an order we cancelled whose last state is still refused after this long counts as not seen too
 RECANCEL_S = 10  # an order still open this long after its cancel is cancelled again
 FINAL = {"ORDER_STATE_FILLED", "ORDER_STATE_CANCELED", "ORDER_STATE_REJECTED", "ORDER_STATE_EXPIRED"}
 
@@ -133,10 +134,7 @@ class PmusRest(lr.PmusLive):
         return self.ask(super().positions)
 
     def place(self, body):
-        try:
-            st, d = self.ask(signed, "polymarket_us", "POST", venues.PMUS_API, venues.PMUS_ORDER_PATH, body=body)
-        except Busy as e:
-            return None, 0.0, f"refused: {e}"  # turned away at the door: no order was made
+        st, d = self.ask(signed, "polymarket_us", "POST", venues.PMUS_API, venues.PMUS_ORDER_PATH, body=body)
         if st not in (200, 201) or not d.get("id"):
             return None, 0.0, d.get("error", str(d))
         return d["id"], float(body["quantity"]), ""  # refused later (e.g. it would trade at once)? new_fills() reads its state
@@ -214,11 +212,17 @@ class OrderWatch(threading.Thread):
 
     def look(self):
         mine = dict(self.r.resting)
+        if self.r.blind_since is not None:  # after a refusal the runner's own reads come first; keep it looking, whatever it is doing
+            self.r.bell.set()
+            return
         if not mine:
             self.told = {}
             return
-        open_ = self.r.p.open_orders()
-        self.r.saw_at = self.r.clock()
+        try:
+            open_ = self.r.p.open_orders()
+        except Busy:
+            self.r.blind_since = self.r.clock()
+            return
         ring = False
         for oid, o in mine.items():
             now = float(open_[oid].get("cumQuantity") or 0) if oid in open_ else "ended"
@@ -247,7 +251,8 @@ class ReverseRunner(Runner):
     rest_venue, hedge_venue = "polymarket_us", "kalshi"
     REPRICE_N = 15
     TEND_WAITS = (0,)  # the order's own state is read, which doesn't trail
-    saw_at, blind_try = None, 0.0  # when the open orders were last read; when blind() last cancelled
+    blind_since, blind_try = None, 0.0  # first refused read since the last complete look at our orders; when blind() last cancelled
+    unread = ()  # orders that left the open list, and whose own read was refused
 
     @property
     def rest(self):
@@ -397,31 +402,49 @@ class ReverseRunner(Runner):
         """What our orders filled since we last looked. Marks orders whose final state is known."""
         t, out = self.clock(), []
         follow = {**{k: o for k, o in self.gone.items() if not o.get("final")}, **self.resting}
-        if not follow or self.saw_at is None:
-            self.saw_at = t
         if not follow:
+            self.blind_since = None
             return out
-        try:
-            open_ = self.call("polymarket_us", self.p.open_orders)
-        except Busy:
-            self.blind(t)
-            raise
-        self.saw_at = t
+        # First the orders whose read was refused last time: they may have filled, and after a refusal only one read may get through.
+        got, busy, open_, listed = {}, False, {}, False
+        for oid in [k for k in self.unread if k in follow][:READS]:
+            try:
+                d = self.call("polymarket_us", self.read_ended, oid)
+            except ApiError:
+                break
+            if d == "busy":
+                busy = True
+                break
+            got[oid] = d
+        if not busy:
+            try:
+                open_, listed = self.call("polymarket_us", self.p.open_orders), True
+            except Busy:
+                busy = True
+            except ApiError:
+                if not got:
+                    raise
         # Ended orders are read one by one, a few per pass: first those we didn't cancel (they may have filled), then the ones not
         # read for longest. "Too many requests" just ends the reading for now: it doesn't count as an API error.
-        ended = sorted((k for k in follow if k not in open_), key=lambda k: (k not in self.resting, follow[k].get("read_at", 0)))[:READS]
-        busy = False
-        for oid in [*(k for k in follow if k in open_), *ended]:
+        left = [k for k in follow if k not in open_ and k not in got] if listed else []
+        for k in left:
+            if k in self.resting:
+                follow[k]["left_by_itself"] = True
+        left.sort(key=lambda k: (not follow[k].get("left_by_itself"), follow[k].get("read_at", 0)))
+        unread = [k for k in self.unread if k in follow and k not in got and k not in open_]
+        for oid in [*got, *(k for k in follow if k in open_ and k not in got), *left[:READS]]:
             o = follow[oid]
-            if busy and oid not in open_:
-                break
+            if busy and oid not in open_ and oid not in got:
+                unread.append(oid)
+                continue
             try:
-                d = open_.get(oid)
-                if d is None:
+                d = got.get(oid) or open_.get(oid)
+                if d is None and oid not in got:
                     o["read_at"] = t
                     d = self.call("polymarket_us", self.read_ended, oid)
                     if d == "busy":
                         busy = True
+                        unread.append(oid)
                         continue
                 if d is None:
                     continue
@@ -457,16 +480,31 @@ class ReverseRunner(Runner):
                     self.call("polymarket_us", self.p.cancel, oid, o["hedge_slug"])
                 except ApiError:
                     pass
+        self.unread = sorted(dict.fromkeys(unread), key=lambda k: (not follow[k].get("left_by_itself"), follow[k].get("read_at", 0)))
+        # Orders we cancelled ourselves may take a while to read, many end at once; one that left the list by itself has probably filled.
+        if busy and (not listed or any(follow[k].get("left_by_itself") or t - follow[k].get("gone", t) > UNREAD_S for k in self.unread)):
+            self.blind(t)
+        elif listed:
+            self.blind_since = None
         return out
 
     def blind(self, t):
-        """Polymarket US refuses our reads (429), so fills go unseen and unhedged: take the orders down, and stop if it lasts."""
-        gone = t - self.saw_at
+        """Polymarket US refuses our reads (429), so a fill may go unseen and unhedged: take the orders down, and stop if it lasts."""
+        if self.blind_since is None:
+            self.blind_since = t
+        gone = t - self.blind_since
         if gone > BLIND_KILL_S and not self.killed:
-            self.kill(f"couldn't read our Polymarket US orders for {gone:.0f} s: too many requests (HTTP 429)")
-        elif gone > BLIND_CANCEL_S and self.resting and t - self.blind_try >= 3:
+            self.kill(f"no complete look at our Polymarket US orders for {gone:.0f} s: too many requests (HTTP 429)")
+        elif gone > BLIND_CANCEL_S and (self.resting or t < self.lost_until) and t - self.blind_try >= 3:
             self.blind_try = t
-            self.cancel_everything(f"can't see fills: Polymarket US has refused our reads for {gone:.0f} s (HTTP 429)")
+            self.cancel_everything(f"can't see fills: Polymarket US has refused reads for {gone:.0f} s (HTTP 429)", force=True)
+
+    def cancel_one(self, oid, why):
+        """A cancel that keeps failing (it isn't sent at all just after a 429) becomes a cancel-all, which always goes out."""
+        super().cancel_one(oid, why)
+        o = self.resting.get(oid)
+        if o and self.clock() - o.setdefault("cancel_since", self.clock()) > BLIND_CANCEL_S:
+            self.cancel_everything(f"a cancel didn't get through: {why}")
 
     def read_ended(self, oid):
         try:

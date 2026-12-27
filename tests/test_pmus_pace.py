@@ -6,7 +6,9 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import find_arbs  # noqa: E402
 import gap_scanner  # noqa: E402
+import hedger  # noqa: E402
 import pmus_pace  # noqa: E402
 
 PM, KA = "https://gateway.polymarket.us/v1/markets/x/book", "https://api.elections.kalshi.com/trade-api/v2/markets"
@@ -34,6 +36,33 @@ class Pace(unittest.TestCase):
         t = self.now[0]
         pmus_pace.pace(PM)
         self.assertAlmostEqual(self.now[0] - t, pmus_pace.HOLD_S)
+
+    def test_through_the_real_readers(self):
+        """maker_sim.get, find_arbs._get and gap_scanner._get with only the network faked."""
+        calls = []
+
+        def urlopen(req, timeout=0):
+            calls.append(req.full_url)
+            raise urllib.error.HTTPError(req.full_url, 429, "", {}, None)
+        o = dict(hedge_id="x", hedge_norm_side="yes")
+        with mock.patch("urllib.request.urlopen", urlopen), mock.patch("sys.stderr"):
+            self.assertEqual(hedger.quick_levels(o), [])
+            self.assertTrue(pmus_pace.holding())
+            self.assertEqual((hedger.quick_levels(o), gap_scanner._get(PM), find_arbs._get(PM)), ([], None, None))
+            self.assertEqual(len(calls), 1)  # nothing more was sent
+            self.now[0] += pmus_pace.HOLD_S
+            self.assertFalse(pmus_pace.holding())
+            find_arbs._get(PM)
+            self.now[0] += pmus_pace.HOLD_S
+            gap_scanner._get(PM)
+        self.assertEqual(len(calls), 3)
+
+    def test_a_refused_scan_closes_no_gap(self):
+        g = gap_scanner.GapScanner("/nonexistent")
+        g.watch, g.open = [dict(a_id="a", b_id="b")], {"a|b": {}}
+        g.quotes = lambda: pmus_pace.refused(PM, urllib.error.HTTPError(PM, 429, "", {}, None))
+        g.poll()
+        self.assertEqual(g.open, {"a|b": {}})
 
     def test_off_elsewhere(self):
         pmus_pace._on = False
