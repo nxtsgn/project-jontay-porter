@@ -271,6 +271,64 @@ class HedgeCash(Base):
         self.r.sync()
         self.assertEqual(len(self.p.bodies), 30)
 
+    def busy_venue(self, n=30):
+        """n orders resting; Polymarket US answers 5 single-order reads per pass and refuses the rest."""
+        self.r.rules["portfolio"]["max_open_hedges"] = 1000
+        self.plans = [plan(i) for i in range(n)]
+        self.r.sync()
+        self.assertEqual(len(self.r.resting), n)
+        real, self.reads = self.p.order, []
+
+        def order(oid):
+            self.reads.append(oid)
+            if len(self.reads) > 3:
+                raise lr.ApiError("polymarket_us order: HTTP 429 error code: 1015")
+            return real(oid)
+        self.p.order = order
+
+    def test_many_orders_ending_at_once_is_not_a_kill(self):
+        self.busy_venue()
+        self.r.cancel_everything("pause")
+        for _ in range(15):
+            self.reads.clear()
+            self.r.guarded(self.r.poll_fills)
+            self.assertLessEqual(len(self.reads), rv.READS)
+            self.t[0] += 1.5
+        self.assertIsNone(self.r.killed)
+        self.assertTrue(all(o.get("final") for o in self.r.gone.values()))
+
+    def test_a_filled_order_is_read_before_cancelled_ones(self):
+        self.busy_venue()
+        self.r.cancel_everything("pause")
+        self.p.fill("p29", 9)
+        self.r.gone, self.r.resting = {k: v for k, v in self.r.gone.items() if k != "p29"}, {"p29": self.r.gone["p29"]}
+        self.r.poll_fills()
+        self.assertEqual(self.reads[0], "p29")
+        self.assertEqual(len(self.k.hedges), 1)
+
+    def test_trim_in_steps_and_new_fills_first(self):
+        self.k.cash_by_shard = {3: 12.0}
+        self.busy_venue()
+        self.p.fill("p1", 9)
+        self.r.poll_fills()
+        self.assertEqual(len(self.r.resting), 29 - rv.CANCELS)
+        self.r.bell.set()
+        self.r.trim()
+        self.assertEqual(len(self.r.resting), 29 - rv.CANCELS)  # a fill is waiting: nothing cancelled
+        self.r.bell.clear()
+        for _ in range(8):
+            self.reads.clear()
+            self.t[0] += 1.5
+            self.r.poll_fills()
+        self.assertEqual((len(self.r.resting), self.r.killed), (1, None))
+
+    def test_requests_are_spaced(self):
+        import time
+        t = time.monotonic()
+        for _ in range(4):
+            rv.PmusRest.pace()
+        self.assertGreaterEqual(time.monotonic() - t, 3 * rv.PACE_S - 0.001)
+
     def test_balances_read_once_and_skips_logged_once(self):
         reads = []
         self.p.buying_power = lambda: reads.append(1) or 1.0

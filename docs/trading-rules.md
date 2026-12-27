@@ -5,7 +5,8 @@ two ever disagree, the config wins. You approved the rules and switched the bot 
 limit pauses the bot instead of stopping it (your choice, Dec 18).
 
 ## Money
-- **$50 on Kalshi, $50 on Polymarket US.** The bot holds back **$1 on each Kalshi exchange it trades on** for fees (a Kalshi fee on
+- **$50 on Kalshi, $50 on Polymarket US.** (While orders wait on Polymarket US, the $50 there no longer limits how many wait: up to
+  30 orders can add up to more, and the real cash on both venues limits what can fill. See [which way round](#which-way-round-orders-wait-on-polymarket-us-since-dec-27-2026).) The bot holds back **$1 on each Kalshi exchange it trades on** for fees (a Kalshi fee on
   a resting-order fill was at most ~11¢ at $10 legs, less at today's $5 legs, and Kalshi refuses an order it can't cover). It's per exchange because
   cash on one can't pay another's fees, so using both Exchange 0 and Exchange 3 holds back $2. Nothing is held back on Polymarket
   US: it only pays for hedges, and every waiting Kalshi order is already sized so its hedge fits in Polymarket US's free cash.

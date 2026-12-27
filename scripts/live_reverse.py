@@ -29,6 +29,8 @@ from live_runner import ApiError, Runner, now_iso, signed
 MIN_HEDGE = 1.0  # contracts
 WATCH_S = 0.5
 LOOKUP_AFTER_S = 2.0  # a hedge whose reply was lost counts as "never arrived" only if Kalshi doesn't list it this long after
+PACE_S = 0.08  # between two requests to Polymarket US: it allows about 20-25 a second, and refuses (429) beyond that
+READS, CANCELS = 5, 5  # ended orders read, and orders trimmed, per pass (1.5 s): many can end at once
 RECANCEL_S = 10  # an order still open this long after its cancel is cancelled again
 FINAL = {"ORDER_STATE_FILLED", "ORDER_STATE_CANCELED", "ORDER_STATE_REJECTED", "ORDER_STATE_EXPIRED"}
 
@@ -90,19 +92,37 @@ def amount(v):
 
 
 class PmusRest(lr.PmusLive):
-    """Polymarket US with resting orders."""
+    """Polymarket US with resting orders. Requests are spaced PACE_S apart, over all threads. (Hedges go to Kalshi: never held up.)"""
+    _lock, _last = threading.Lock(), 0.0
+
+    @classmethod
+    def pace(cls):
+        with cls._lock:
+            time.sleep(max(0.0, cls._last + PACE_S - time.monotonic()))
+            cls._last = time.monotonic()
+
+    def buying_power(self):
+        self.pace()
+        return super().buying_power()
+
+    def positions(self):
+        self.pace()
+        return super().positions()
 
     def place(self, body):
+        self.pace()
         st, d = signed("polymarket_us", "POST", venues.PMUS_API, venues.PMUS_ORDER_PATH, body=body)
         if st not in (200, 201) or not d.get("id"):
             return None, 0.0, d.get("error", str(d))
         return d["id"], float(body["quantity"]), ""  # refused later (e.g. it would trade at once)? new_fills() reads its state
 
     def cancel(self, order_id, slug):
+        self.pace()
         st, d = signed("polymarket_us", "POST", venues.PMUS_API, f"/v1/order/{order_id}/cancel", body={"marketSlug": slug})
         return st in (200, 201, 202, 204, 400, 404, 409), d  # refused = it ended by itself; either way its state is read until final
 
     def open_orders(self):
+        self.pace()
         st, d = signed("polymarket_us", "GET", venues.PMUS_API, "/v1/orders/open", timeout=4)
         if st != 200 or "error" in d:
             raise ApiError(f"polymarket_us open orders: HTTP {st} {str(d)[:200]}")
@@ -110,6 +130,7 @@ class PmusRest(lr.PmusLive):
 
     def order(self, order_id):
         """One order, or None if Polymarket US doesn't know it (yet)."""
+        self.pace()
         st, d = signed("polymarket_us", "GET", venues.PMUS_API, f"/v1/order/{order_id}", timeout=4)
         if st == 404:
             return None
@@ -285,11 +306,11 @@ class ReverseRunner(Runner):
     def kalshi_cost(self, o, n):
         return n * o["hedge_limit"] + max(fee("kalshi", o["fee_coef"], p, max(1, math.ceil(n))) for p in (o["hedge_limit"], o["hedge_plan"]))
 
-    def kalshi_need(self, shard, orders):
+    def kalshi_need(self, shard, orders, trimming=False):
         """The most hedge cash that orders of any reverse_cover_games games can need, plus fills still being hedged. Orders that
-        ended but whose final state isn't known yet still count."""
+        ended but whose final state isn't known yet still count (while trimming, not those trim() itself just cancelled)."""
         games = {}
-        for o in [*orders, *(o for o in self.gone.values() if not o.get("final") and not o.get("trimmed"))]:
+        for o in [*orders, *(o for o in self.gone.values() if not o.get("final") and not (trimming and o.get("trimmed")))]:
             if o.get("shard") == shard and o["count"] > o["filled"]:
                 g = live_games.game_of(o["hedge_slug"])
                 games[g] = games.get(g, 0.0) + self.kalshi_cost(o, o["count"] - o["filled"])
@@ -297,7 +318,9 @@ class ReverseRunner(Runner):
         return owed + sum(sorted(games.values(), reverse=True)[:self.pf("reverse_cover_games", 2)])
 
     def trim(self):
-        """Cancel orders until the cash on each exchange covers the rest again, largest game first, its latest order first."""
+        """Cancel orders until the cash on each exchange covers the rest again, largest game first, its latest order first. A few per
+        pass, and none while a new fill waits: the rest follows on the next pass."""
+        done = 0
         if self.k_cash is None:
             return
         b = self.limits["bankroll"]
@@ -305,8 +328,12 @@ class ReverseRunner(Runner):
         for shard in {o.get("shard") for o in self.resting.values()}:
             while True:
                 mine = {oid: o for oid, o in self.resting.items() if o.get("shard") == shard}
-                if not mine or self.kalshi_need(shard, mine.values()) <= self.k_cash.get(shard, 0.0) - keep + 1e-9:
+                if not mine or self.kalshi_need(shard, mine.values(), trimming=True) <= self.k_cash.get(shard, 0.0) - keep + 1e-9:
                     break
+                if done >= CANCELS or self.bell.is_set():
+                    self.spent = True
+                    return
+                done += 1
                 games = {}
                 for o in mine.values():
                     g = live_games.game_of(o["hedge_slug"])
@@ -332,7 +359,10 @@ class ReverseRunner(Runner):
         if self.resting and not self.killed:  # the cash may also have changed without us (a transfer, a withdrawal)
             if self.clock() - self.k_cash_at > 1.5:  # Kalshi allows one balance read a second
                 self.k_cash, self.k_cash_at = self.call("kalshi", self.k.shard_cash), self.clock()
-            self.trim()
+            if self.hedging():
+                self.spent = True  # hedge first
+            else:
+                self.trim()
 
     # ------------------------------------------------------------------ fills
     def new_fills(self):
@@ -342,9 +372,22 @@ class ReverseRunner(Runner):
         if not follow:
             return out
         open_ = self.call("polymarket_us", self.p.open_orders)
-        for oid, o in follow.items():
+        # Ended orders are read one by one, a few per pass: first those we didn't cancel (they may have filled), then the ones not
+        # read for longest. "Too many requests" just ends the reading for now: it doesn't count as an API error.
+        ended = sorted((k for k in follow if k not in open_), key=lambda k: (k not in self.resting, follow[k].get("read_at", 0)))[:READS]
+        busy = False
+        for oid in [*(k for k in follow if k in open_), *ended]:
+            o = follow[oid]
+            if busy and oid not in open_:
+                break
             try:
-                d = open_.get(oid) or self.call("polymarket_us", self.p.order, oid)
+                d = open_.get(oid)
+                if d is None:
+                    o["read_at"] = t
+                    d = self.call("polymarket_us", self.read_ended, oid)
+                    if d == "busy":
+                        busy = True
+                        continue
                 if d is None:
                     continue
                 cum, state, avg = float(d.get("cumQuantity") or 0), d.get("state"), amount(d.get("avgPx"))
@@ -380,6 +423,14 @@ class ReverseRunner(Runner):
                 except ApiError:
                     pass
         return out
+
+    def read_ended(self, oid):
+        try:
+            return self.p.order(oid)
+        except ApiError as e:
+            if "HTTP 429" in str(e):
+                return "busy"
+            raise
 
     @staticmethod
     def stamp(t):
