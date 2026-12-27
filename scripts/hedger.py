@@ -42,6 +42,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pmus_pace  # noqa: E402
 from find_arbs import fee, kalshi_maker_fee  # noqa: E402
 from maker_sim import DEFAULT_DELAY_S, KALSHI, ORDER_LIFETIME_S, epoch, get, hedge_levels  # noqa: E402
 from gap_scanner import GapScanner  # noqa: E402
@@ -209,11 +210,11 @@ class Hedger:
             self.match(trades, open_)
         cut = time.time() - 3600
         self.seen = {k: v for k, v in self.seen.items() if v > cut}
-        # pull orders whose hedge moved: up to 30 per poll, round robin, books read in parallel
+        # pull orders whose hedge moved: up to 10 per poll, round robin, books read in parallel
         if rule("cancel_if_hedge_moves", False):
             live = [o for o in open_ if o["until"] > t]
             if live:
-                batch = [live[(self.rr + i) % len(live)] for i in range(min(30, len(live)))]
+                batch = [live[(self.rr + i) % len(live)] for i in range(min(10, len(live)))]
                 self.rr = (self.rr + len(batch)) % max(1, len(live))
                 for o, lv in zip(batch, self.pool.map(hedge_levels, batch)):
                     self.check_hedge(o, t, lv)
@@ -401,6 +402,7 @@ def main():
     ap.add_argument("--data-dir", required=True, help="worktree of the hedger-data branch (the log is committed there)")
     ap.add_argument("--once", action="store_true", help="one sync and one poll, then exit (testing)")
     a = ap.parse_args()
+    pmus_pace.on()  # the live bot shares this server's address, and comes first
     h = Hedger(a.data_dir)
     gaps = GapScanner(a.data_dir)  # how long instant-hedge gaps last (see scripts/gap_scanner.py)
     last = dict(sync=0.0, push=time.time(), update=time.time())

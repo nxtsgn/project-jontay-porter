@@ -24,13 +24,15 @@ import live_runner as lr
 import venues
 from find_arbs import fee
 from learn import market_kind
-from live_runner import ApiError, Runner, now_iso, signed
+from live_runner import ApiError, Busy, Runner, now_iso, signed
 
 MIN_HEDGE = 1.0  # contracts
 WATCH_S = 0.5
 LOOKUP_AFTER_S = 2.0  # a hedge whose reply was lost counts as "never arrived" only if Kalshi doesn't list it this long after
 PACE_S = 0.08  # between two requests to Polymarket US: it allows about 20-25 a second, and refuses (429) beyond that
 READS, CANCELS = 5, 5  # ended orders read, and orders trimmed, per pass (1.5 s): many can end at once
+HOLDS_S = (2, 3)  # after "too many requests" (HTTP 429): no reads for this long, the first time and every time after
+BLIND_CANCEL_S, BLIND_KILL_S = 6, 60  # our orders couldn't be read for this long because of it: cancel them all; stop the bot
 RECANCEL_S = 10  # an order still open this long after its cancel is cancelled again
 FINAL = {"ORDER_STATE_FILLED", "ORDER_STATE_CANCELED", "ORDER_STATE_REJECTED", "ORDER_STATE_EXPIRED"}
 
@@ -92,8 +94,9 @@ def amount(v):
 
 
 class PmusRest(lr.PmusLive):
-    """Polymarket US with resting orders. Requests are spaced PACE_S apart, over all threads. (Hedges go to Kalshi: never held up.)"""
-    _lock, _last = threading.Lock(), 0.0
+    """Polymarket US with resting orders. Requests are spaced PACE_S apart, over all threads, and after a 429 everything but
+    cancel_all() waits (Busy). (Hedges go to Kalshi: never held up.)"""
+    _lock, _last, _hold, _refused = threading.Lock(), 0.0, 0.0, 0
 
     @classmethod
     def pace(cls):
@@ -101,37 +104,56 @@ class PmusRest(lr.PmusLive):
             time.sleep(max(0.0, cls._last + PACE_S - time.monotonic()))
             cls._last = time.monotonic()
 
-    def buying_power(self):
+    @staticmethod
+    def busy():
+        return time.monotonic() < PmusRest._hold
+
+    def ask(self, fn, *a, **kw):
+        """One request (or one paged read), in its turn. Raises Busy if Polymarket US refuses it, or did a moment ago."""
+        if self.busy():
+            raise Busy("polymarket_us: waiting after HTTP 429")
         self.pace()
-        return super().buying_power()
+        try:
+            out = fn(*a, **kw)
+        except ApiError as e:
+            if "HTTP 429" not in str(e):
+                raise
+            if not self.busy():  # not twice for two requests that were under way together
+                wait = HOLDS_S[min(PmusRest._refused, len(HOLDS_S) - 1)]
+                PmusRest._hold, PmusRest._refused = time.monotonic() + wait, PmusRest._refused + 1
+                print(f"{now_iso()} Polymarket US: too many requests, waiting {wait} s: {str(e).strip()}", file=sys.stderr)
+            raise Busy(str(e)) from e
+        PmusRest._refused = 0
+        return out
+
+    def buying_power(self):
+        return self.ask(super().buying_power)
 
     def positions(self):
-        self.pace()
-        return super().positions()
+        return self.ask(super().positions)
 
     def place(self, body):
-        self.pace()
-        st, d = signed("polymarket_us", "POST", venues.PMUS_API, venues.PMUS_ORDER_PATH, body=body)
+        try:
+            st, d = self.ask(signed, "polymarket_us", "POST", venues.PMUS_API, venues.PMUS_ORDER_PATH, body=body)
+        except Busy as e:
+            return None, 0.0, f"refused: {e}"  # turned away at the door: no order was made
         if st not in (200, 201) or not d.get("id"):
             return None, 0.0, d.get("error", str(d))
         return d["id"], float(body["quantity"]), ""  # refused later (e.g. it would trade at once)? new_fills() reads its state
 
     def cancel(self, order_id, slug):
-        self.pace()
-        st, d = signed("polymarket_us", "POST", venues.PMUS_API, f"/v1/order/{order_id}/cancel", body={"marketSlug": slug})
+        st, d = self.ask(signed, "polymarket_us", "POST", venues.PMUS_API, f"/v1/order/{order_id}/cancel", body={"marketSlug": slug})
         return st in (200, 201, 202, 204, 400, 404, 409), d  # refused = it ended by itself; either way its state is read until final
 
     def open_orders(self):
-        self.pace()
-        st, d = signed("polymarket_us", "GET", venues.PMUS_API, "/v1/orders/open", timeout=4)
+        st, d = self.ask(signed, "polymarket_us", "GET", venues.PMUS_API, "/v1/orders/open", timeout=4)
         if st != 200 or "error" in d:
             raise ApiError(f"polymarket_us open orders: HTTP {st} {str(d)[:200]}")
         return {o["id"]: o for o in d.get("orders") or []}
 
     def order(self, order_id):
         """One order, or None if Polymarket US doesn't know it (yet)."""
-        self.pace()
-        st, d = signed("polymarket_us", "GET", venues.PMUS_API, f"/v1/order/{order_id}", timeout=4)
+        st, d = self.ask(signed, "polymarket_us", "GET", venues.PMUS_API, f"/v1/order/{order_id}", timeout=4)
         if st == 404:
             return None
         if st != 200:
@@ -196,6 +218,7 @@ class OrderWatch(threading.Thread):
             self.told = {}
             return
         open_ = self.r.p.open_orders()
+        self.r.saw_at = self.r.clock()
         ring = False
         for oid, o in mine.items():
             now = float(open_[oid].get("cumQuantity") or 0) if oid in open_ else "ended"
@@ -224,6 +247,7 @@ class ReverseRunner(Runner):
     rest_venue, hedge_venue = "polymarket_us", "kalshi"
     REPRICE_N = 15
     TEND_WAITS = (0,)  # the order's own state is read, which doesn't trail
+    saw_at, blind_try = None, 0.0  # when the open orders were last read; when blind() last cancelled
 
     @property
     def rest(self):
@@ -270,6 +294,9 @@ class ReverseRunner(Runner):
         if any(not o.get("final") and w["hedge_slug"] == o["hedge_slug"] for o in self.gone.values()):
             self.sync_soon(lr.GONE_SETTLE_S)
             return "its last order just ended"
+        if self.p.busy():
+            self.sync_soon(5)
+            return "Polymarket US is busy: not read yet"
         if len(self.resting) >= self.pf("reverse_max_resting", 30):
             return f"{len(self.resting)} orders waiting (limit {self.pf('reverse_max_resting', 30)})"
         return super().over_cap(w, held)
@@ -370,9 +397,16 @@ class ReverseRunner(Runner):
         """What our orders filled since we last looked. Marks orders whose final state is known."""
         t, out = self.clock(), []
         follow = {**{k: o for k, o in self.gone.items() if not o.get("final")}, **self.resting}
+        if not follow or self.saw_at is None:
+            self.saw_at = t
         if not follow:
             return out
-        open_ = self.call("polymarket_us", self.p.open_orders)
+        try:
+            open_ = self.call("polymarket_us", self.p.open_orders)
+        except Busy:
+            self.blind(t)
+            raise
+        self.saw_at = t
         # Ended orders are read one by one, a few per pass: first those we didn't cancel (they may have filled), then the ones not
         # read for longest. "Too many requests" just ends the reading for now: it doesn't count as an API error.
         ended = sorted((k for k in follow if k not in open_), key=lambda k: (k not in self.resting, follow[k].get("read_at", 0)))[:READS]
@@ -424,6 +458,15 @@ class ReverseRunner(Runner):
                 except ApiError:
                     pass
         return out
+
+    def blind(self, t):
+        """Polymarket US refuses our reads (429), so fills go unseen and unhedged: take the orders down, and stop if it lasts."""
+        gone = t - self.saw_at
+        if gone > BLIND_KILL_S and not self.killed:
+            self.kill(f"couldn't read our Polymarket US orders for {gone:.0f} s: too many requests (HTTP 429)")
+        elif gone > BLIND_CANCEL_S and self.resting and t - self.blind_try >= 3:
+            self.blind_try = t
+            self.cancel_everything(f"can't see fills: Polymarket US has refused our reads for {gone:.0f} s (HTTP 429)")
 
     def read_ended(self, oid):
         try:

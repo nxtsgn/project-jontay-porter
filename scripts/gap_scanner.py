@@ -29,11 +29,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pmus_pace  # noqa: E402
 from find_arbs import depth, fee, hedges  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WATCH = ROOT / "data" / "paper" / "gap_watch.csv"
 WATCH_N, WATCH_MIN_NET = 40, -0.03
+SERVER_N = 10  # of those, the closest to a gap: what the server reads every 5 s (all 40 until 2026-12-27, see pmus_pace.py)
 WATCH_FIELDS = ["ts_utc", "sport", "game_date", "teams", "market_type", "player", "event_time",
                 "a_venue", "a_id", "a_line", "a_flipped", "a_fee_coef", "b_venue", "b_id", "b_line", "b_flipped",
                 "b_fee_coef", "net_per_contract"]
@@ -62,10 +64,12 @@ def _ts(s):
 def _get(url, params=None):
     if params:
         url += "?" + urllib.parse.urlencode(params)
+    pmus_pace.pace(url)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=15) as r:
             return json.load(r)
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        pmus_pace.refused(url, e)
         return None
 
 
@@ -99,7 +103,7 @@ class GapScanner:
     def sync(self, read_branch_csv):
         rows = read_branch_csv("data/paper/gap_watch.csv")
         t = now_utc()
-        self.watch = [r for r in rows if r.get("event_time") and _ts(r["event_time"]) - STOP_BEFORE_START > t]
+        self.watch = [r for r in rows if r.get("event_time") and _ts(r["event_time"]) - STOP_BEFORE_START > t][:SERVER_N]
         keys = {self.key(r) for r in self.watch}
         for k in [k for k in self.open if k not in keys]:
             self.close(k, t, "left watch list")

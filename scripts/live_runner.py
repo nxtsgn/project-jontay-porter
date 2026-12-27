@@ -170,6 +170,11 @@ class ApiError(Exception):
     (HTTP 400/409, e.g. post-only would cross) is a normal rejection and is returned, not raised."""
 
 
+class Busy(ApiError):
+    """Polymarket US said "too many requests" while the bot rests orders there. Not counted toward the 3-in-a-row kill: the requests
+    slow down, and live_reverse.blind() decides how long the bot may go without seeing its orders."""
+
+
 def signed(venue, method, base, path, query=None, body=None, timeout=10):
     hdr = (venues._kalshi_headers if venue == "kalshi" else venues._pmus_headers)(method, path)
     hdr["Accept"] = "application/json"
@@ -882,6 +887,8 @@ class Runner:
             out = fn(*a)
             self.errors[venue] = 0
             return out
+        except Busy:
+            raise
         except ApiError as e:
             self.errors[venue] += 1
             print(f"{now_iso()} API error {self.errors[venue]}/3: {e}", file=sys.stderr)

@@ -109,10 +109,12 @@ def epoch(s):
 def get(url, params, tries=4):
     """GET with backoff; Kalshi rate-limits (HTTP 429) when many plans are resolved at once."""
     for i in range(tries):
+        pmus_pace.pace(url)
         try:
             with urllib.request.urlopen(urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=UA), timeout=30) as r:
                 return json.load(r)
         except Exception as e:  # noqa: BLE001
+            pmus_pace.refused(url, e)
             if i == tries - 1:
                 print(f"WARN {url}: {e}", file=sys.stderr)
                 return None

@@ -98,7 +98,9 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   their own. For an instant stop, create the file `~/.config/jontay/STOP` on the server. The bot
   sees it within about 20 seconds and stays stopped until a person resets it.
 - **It also kills itself if:**
-  - either venue returns 3 errors in a row,
+  - either venue returns 3 errors in a row. While orders wait on Polymarket US, its "too many requests" replies don't count: the
+    bot slows down instead. If it can't read its orders for 6 seconds because of them, it cancels every waiting order and carries on
+    when it can; after 60 seconds it stops itself. A fill in that time is hedged late (since Dec 27, 2026),
   - a venue's positions differ from the bot's records twice in a row, a minute apart (a missed fill, or a trade the bot
     didn't make, in a market it has sent an order for). This replaces a $1 balance check, which would trip every time a game settles and pays out,
   - a game it holds a position on is postponed, cancelled, abandoned or moved to another day. It checks both venues about once a
