@@ -122,6 +122,9 @@ set up, or if its GitHub key expires, there is only GitHub's own timer, which ca
 
 **Also not covered:** a bot that is running but can't trade, because the price collector has stalled, or it can't read its positions. It places nothing new then, but orders already waiting can still fill (they expire within 15 minutes) and open
 positions stay open. The dashboard shows a stalled collector, but not unreadable positions.
+- **One email about adding money** (you asked for it Dec 27, 2026), when all three are true: the last 10 real fills of one contract or
+  more were fully hedged, everything filled while resting on Polymarket US adds up to more than $0, and at least 5 markets were
+  skipped for lack of cash in the last day. It is sent once. The bot never adds or moves money itself.
 
 ## What's allowed
 - **Strategies:** taker-taker arbitrage, and resting Kalshi orders hedged on Polymarket US.

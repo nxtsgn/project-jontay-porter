@@ -320,6 +320,14 @@ def push_private(data_dir, repo=None):
     for name in SHARED_PRIVATELY:
         if (Path(data_dir) / name).exists():
             shutil.copyfile(Path(data_dir) / name, repo / name)
+    try:  # add "time to consider adding money" to the copied status once its test has passed
+        import funds_ready
+        f = funds_ready.latched(data_dir)
+        if f:
+            s = json.loads((repo / "live_status.json").read_text())
+            (repo / "live_status.json").write_text(json.dumps(dict(s, funds=f), indent=1) + "\n")
+    except Exception as e:  # noqa: BLE001  (never at the cost of the logs or the stop alerts)
+        print(f"WARN funds check: {e!r}", file=sys.stderr)
     for src, dst in ALERT_FILES.items():
         try:
             (repo / dst).parent.mkdir(parents=True, exist_ok=True)
@@ -347,8 +355,9 @@ def push_alert(repo):
     sent = repo / ".git" / "alert-sent"
     # with the time: a live bot that went quiet is reported from here; the hourly check from outside is for when this program is down too
     # From the commit, which is what GitHub will see: the file can be newer if git couldn't add it (a leftover lock)
-    p = stop_alert.problem(json.loads(git("show", "HEAD:live_status.json", cwd=repo).stdout), datetime.now(timezone.utc))
-    key = p[0] if p else "ok"
+    s = json.loads(git("show", "HEAD:live_status.json", cwd=repo).stdout)
+    p = stop_alert.problem(s, datetime.now(timezone.utc))
+    key = p[0] if p else "ok +funds" if s.get("funds") else "ok"
     if key == (sent.read_text() if sent.exists() else "ok"):
         return
     # a commit of its own: pushing one the branch already has would not start the email
