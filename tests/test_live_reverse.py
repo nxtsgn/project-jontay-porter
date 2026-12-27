@@ -112,11 +112,9 @@ class Choosing(unittest.TestCase):
         w, = self.pick(plan())
         self.assertEqual((w["count"], w["hedge_limit"], w["ticker"][:2]), (9.0, 0.58, "KX"))  # $5 / 0.55 on the dearer leg
 
-    def test_soonest_first_within_bankroll(self):
-        r = rules()
-        r["bankroll"]["polymarket_us_start"] = 4.5
-        w = self.pick(plan(1, hours=20, edge=0.05), plan(2, hours=2), r=r)
-        self.assertEqual([x["hedge_slug"][8:11] for x in w], ["aa2"])
+    def test_soonest_first(self):
+        w = self.pick(plan(1, hours=20, edge=0.05), plan(2, hours=2))
+        self.assertEqual([x["hedge_slug"][8:11] for x in w], ["aa2", "aa1"])
 
     def test_rules(self):
         self.assertEqual(self.pick(plan(sport="mlb"), plan(hours=49), plan(hours=0.1), plan(n=2), plan(hp=0.58), plan(hp=0.30, px=0.40)), [])
@@ -227,6 +225,131 @@ class Orders(Base):
         self.r.poll_fills()
         self.assertEqual((self.r.resting, self.k.hedges), ({}, []))
         self.assertIn("REJECTED", self.rows("live_orders.csv")[-1]["detail"])
+
+
+class HedgeCash(Base):
+    """One hedge here costs 9 x 0.58 + 0.16 = $5.38. Every plan(i) is another game."""
+
+    def test_covers_two_games_not_all(self):
+        self.k.cash_by_shard = {3: 12.0}
+        self.plans = [plan(i) for i in range(6)]
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 6)
+
+    def test_less_than_two_games(self):
+        self.k.cash_by_shard = {3: 11.0}  # $10 after the reserve: only one game fits
+        self.plans = [plan(i) for i in range(6)]
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 1)
+
+    def test_one_game_needs_all_its_orders_covered(self):
+        self.k.cash_by_shard = {3: 12.0}
+        self.plans = [plan(0, rest_id=f"asc-nba-aa0-bb-2027-01-15-pos-{i}pt5", hedge_id=f"KXNBASPREAD-27JAN15AA0BB-AA{i}") for i in range(4)]
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 2)
+
+    def test_trims_after_a_fill(self):
+        self.k.cash_by_shard = {3: 12.0}
+        self.plans = [plan(i) for i in range(4)]
+        self.r.sync()
+        self.p.fill("p1", 9)
+        self.r.poll_fills()
+        self.assertEqual((len(self.k.hedges), self.r.pending), (1, []))
+        self.assertEqual(len(self.r.resting), 1)  # $6.94 left, less the reserve, hedges one more game
+        self.assertIn("not enough Kalshi cash", self.rows("live_orders.csv")[-1]["detail"])
+
+    def test_trims_when_cash_is_moved_away(self):
+        self.r.sync()
+        self.k.cash_by_shard = {3: 2.0}
+        self.t[0] += 5
+        self.r.reconcile()
+        self.assertEqual(self.r.resting, {})
+
+    def test_limit_on_waiting_orders(self):
+        self.r.rules["portfolio"]["max_open_hedges"] = 1000
+        self.plans = [plan(i) for i in range(35)]
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 30)
+
+    def busy_venue(self, n=30):
+        """n orders resting; Polymarket US answers 5 single-order reads per pass and refuses the rest."""
+        self.r.rules["portfolio"]["max_open_hedges"] = 1000
+        self.plans = [plan(i) for i in range(n)]
+        self.r.sync()
+        self.assertEqual(len(self.r.resting), n)
+        real, self.reads = self.p.order, []
+
+        def order(oid):
+            self.reads.append(oid)
+            if len(self.reads) > 3:
+                raise lr.ApiError("polymarket_us order: HTTP 429 error code: 1015")
+            return real(oid)
+        self.p.order = order
+
+    def test_many_orders_ending_at_once_is_not_a_kill(self):
+        self.busy_venue()
+        self.r.cancel_everything("pause")
+        for _ in range(15):
+            self.reads.clear()
+            self.r.guarded(self.r.poll_fills)
+            self.assertLessEqual(len(self.reads), rv.READS)
+            self.t[0] += 1.5
+        self.assertIsNone(self.r.killed)
+        self.assertTrue(all(o.get("final") for o in self.r.gone.values()))
+
+    def test_a_filled_order_is_read_before_cancelled_ones(self):
+        self.busy_venue()
+        self.r.cancel_everything("pause")
+        self.p.fill("p29", 9)
+        self.r.gone, self.r.resting = {k: v for k, v in self.r.gone.items() if k != "p29"}, {"p29": self.r.gone["p29"]}
+        self.r.poll_fills()
+        self.assertEqual(self.reads[0], "p29")
+        self.assertEqual(len(self.k.hedges), 1)
+
+    def test_trim_in_steps_and_new_fills_first(self):
+        self.k.cash_by_shard = {3: 12.0}
+        self.busy_venue()
+        self.p.fill("p1", 9)
+        self.r.poll_fills()
+        self.assertEqual(len(self.r.resting), 29 - rv.CANCELS)
+        self.r.bell.set()
+        self.r.trim()
+        self.assertEqual(len(self.r.resting), 29 - rv.CANCELS)  # a fill is waiting: nothing cancelled
+        self.r.bell.clear()
+        for _ in range(8):
+            self.reads.clear()
+            self.t[0] += 1.5
+            self.r.poll_fills()
+        self.assertEqual((len(self.r.resting), self.r.killed), (1, None))
+
+    def test_failed_cancel_is_tried_again_on_the_next_pass(self):
+        self.k.cash_by_shard = {3: 12.0}
+        self.plans = [plan(i) for i in range(4)]
+        self.r.sync()
+        self.p.fill("p1", 9)
+        real, self.p.cancel = self.p.cancel, lambda *a: (_ for _ in ()).throw(lr.ApiError("down"))
+        self.r.poll_fills()
+        self.assertEqual(len(self.r.resting), 3)
+        self.p.cancel = real
+        self.r.poll_fills()
+        self.assertEqual((len(self.r.resting), self.r.killed), (1, None))
+
+    def test_requests_are_spaced(self):
+        import time
+        t = time.monotonic()
+        for _ in range(4):
+            rv.PmusRest.pace()
+        self.assertGreaterEqual(time.monotonic() - t, 3 * rv.PACE_S - 0.001)
+
+    def test_balances_read_once_and_skips_logged_once(self):
+        reads = []
+        self.p.buying_power = lambda: reads.append(1) or 1.0
+        self.plans = [plan(i) for i in range(5)]
+        self.r.sync()
+        self.assertEqual((len(reads), self.k.cash_reads), (1, 1))
+        n = len(self.rows("live_orders.csv"))
+        self.r.sync()
+        self.assertEqual((len(reads), len(self.rows("live_orders.csv"))), (2, n))
 
 
 class Fills(Base):

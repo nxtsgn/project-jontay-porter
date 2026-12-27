@@ -5,7 +5,8 @@ two ever disagree, the config wins. You approved the rules and switched the bot 
 limit pauses the bot instead of stopping it (your choice, Dec 18).
 
 ## Money
-- **$50 on Kalshi, $50 on Polymarket US.** The bot holds back **$1 on each Kalshi exchange it trades on** for fees (a Kalshi fee on
+- **$50 on Kalshi, $50 on Polymarket US.** (While orders wait on Polymarket US, the $50 there no longer limits how many wait: up to
+  30 orders can add up to more, and the real cash on both venues limits what can fill. See [which way round](#which-way-round-orders-wait-on-polymarket-us-since-dec-27-2026).) The bot holds back **$1 on each Kalshi exchange it trades on** for fees (a Kalshi fee on
   a resting-order fill was at most ~11¢ at $10 legs, less at today's $5 legs, and Kalshi refuses an order it can't cover). It's per exchange because
   cash on one can't pay another's fees, so using both Exchange 0 and Exchange 3 holds back $2. Nothing is held back on Polymarket
   US: it only pays for hedges, and every waiting Kalshi order is already sized so its hedge fits in Polymarket US's free cash.
@@ -25,7 +26,13 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   unhedged fill put $41 at risk at practice size ($50). It had never run with real money before the switch.
 - **Fees:** Polymarket US charges nothing on waiting orders. Kalshi charges its full taker fee on the hedge (7% × price × (1 − price)),
   already taken off the minimum profit below.
-- **Soonest games first**, because those fill the most, until Polymarket US's money is used up. The learner doesn't rank or skip these.
+- **Soonest games first**, because those fill the most, up to **30 waiting orders**. The learner doesn't rank or skip these.
+- **Hedge money:** each Kalshi exchange must hold enough to hedge every waiting order of the **2 games that need the most**, not of
+  all games at once (you approved this Dec 27, because fills are rare and most of the cash sat idle). After each fill, orders the
+  remaining cash can't cover are cancelled. **The risk:** if orders of three or more games fill within seconds, a hedge could go
+  unpaid. That can lose up to about $5 per order, and the bot stops itself after 15 seconds.
+- **Waiting orders can add up to more than the money on Polymarket US.** It lets orders in different markets share the same cash
+  and cancels those it can't fund after a fill.
 - **Small fills:** Polymarket US can fill as little as 0.01 contract. Less than 1 contract waits for more, or until the order ends,
   and is then hedged together. Until then it is unhedged (under $1 per order) and isn't counted as such on the dashboard.
 - **It doesn't outbid itself:** if the best price is already the bot's own order, the order stays where it is.
@@ -64,7 +71,7 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
 
 ## Across all trades
 - **No practical limit on hedges open** (1,000; it was 12 in total and 2 per game until Dec 24, 6 until Dec 8). What limits it
-  is the bankroll per venue and the cash on each venue. The live bot still counts every market with an
+  is the bankroll per venue and the cash on each venue (while orders wait on Polymarket US: 30 waiting orders and the real cash). The live bot still counts every market with an
   order waiting, a fill whose game isn't over, or a real position on either venue. Your own positions in markets it has never
   sent an order for don't count. A market it already holds never gets a second order. If it can't read its positions, it places nothing new.
 - **Unhedged exposure** (a leg that filled but isn't hedged yet) over **$5 total** pauses new orders (one

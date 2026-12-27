@@ -49,6 +49,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -539,6 +540,7 @@ class Runner:
     Either way an order's "ticker" is its Kalshi market and "hedge_slug" its Polymarket US market; "raw_side"/"px" belong to
     the resting leg and "hedge_raw"/"hedge_limit" to the hedge."""
     rest_venue, hedge_venue = "kalshi", "polymarket_us"
+    REPRICE_N = 10
     TEND_WAITS = (0, 0.05, 0.1, 0.25, 0.5)
 
     @property
@@ -592,7 +594,7 @@ class Runner:
         self.book = {tuple(k.split("|", 1)): v for k, v in st.get("book", {}).items()} if st.get("mode") == mode else {}
         self.errors = {"kalshi": 0, "polymarket_us": 0}
         self.mismatch = 0
-        self.shards, self.k_cash, self.k_cash_read = {}, None, False  # market -> shard; shard -> cash, read once per sync
+        self.shards, self.k_cash, self.k_cash_read, self.k_cash_at = {}, None, False, 0.0  # market -> shard; shard -> cash, read once per sync
         self.fills_since = self.clock() - 60
         self.seen_fills = set()
         # Orders no longer resting. A fill can land just before a cancel (or a crash) and only show up afterwards; it must
@@ -624,7 +626,7 @@ class Runner:
         self.pos = None  # (read at, Kalshi positions, Polymarket US positions)
         self.ours = self.load_ours()  # {Kalshi ticker: hedge slug} of every order ever sent in this mode; None = unreadable
         self.off_killed = set(st.get("off_killed", []))  # postponed games that already stopped us; survives --reset
-        self.want_games, self.asked, self.skips = {}, set(), {}
+        self.want_games, self.asked, self.skips, self.told = {}, set(), {}, {}
         self.last_pos = None  # the last good position read, for checks that use whatever is known
         self.lost_until = st.get("lost_until", 0)  # orders may be resting that we don't know of, until this time
         # real results: bet size, daily loss stop and total loss stop (see results())
@@ -1039,6 +1041,7 @@ class Runner:
         self.k_cash_read = False
         new = {key: w for key, w in want.items() if key not in have and not self.too_close(w, now)}
         self.skips = {key: why for key, why in self.skips.items() if key in new}
+        self.told = {key: why for key, why in self.told.items() if key in new}
         if not new:
             return
         try:  # what we already know rules most orders out: don't read positions every 20 s for an order at a cap
@@ -1092,20 +1095,25 @@ class Runner:
         n = max(1, int(o["count"]))
         return 1 - o["px"] - hedge_px - o["fee_coef"] * hedge_px * (1 - hedge_px) - kalshi_maker_fee(o["ticker"], o["px"], n) / n
 
+    def skip(self, w, detail):
+        """Log why an order isn't placed: once, not every 20 s with slightly different numbers."""
+        why = re.sub(r"[\d.]+", "#", detail)
+        if self.told.get(w["key"]) != why:
+            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0, detail=detail)
+        self.told[w["key"]] = why
+
     def place(self, w, now):
         # fresh check of the hedge: never post an order whose hedge already loses money
         try:
             lv = self.hedge_levels(w)
         except Exception as e:  # noqa: BLE001
-            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0, detail=f"hedge book: {e}")
+            self.skip(w, f"hedge book: {e}")
             return
         if not lv or self.hedge_edge(w, lv[0][0]) < self.ph("cancel_below_edge_cents", 0.0) / 100:
-            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0,
-                           detail=f"hedge now {lv[0][0] if lv else 'empty'}: no edge")
+            self.skip(w, f"hedge now {lv[0][0] if lv else 'empty'}: no edge")
             return
         if lv[0][0] > w["hedge_limit"] + 1e-9:
-            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0,
-                           detail=f"hedge now {lv[0][0]}, over its limit {w['hedge_limit']}")
+            self.skip(w, f"hedge now {lv[0][0]}, over its limit {w['hedge_limit']}")
             return
         w = dict(w, asked=w["count"])
         if w["count"] > w.get("base", w["count"]):  # bigger than the trader checked: the hedge's depth must allow it
@@ -1113,7 +1121,7 @@ class Runner:
             w["count"] = float(max(w["base"], min(w["count"], live_results.whole(depth))))
         short = self.cash_short(w)
         if short:
-            self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0, detail=short)
+            self.skip(w, short)
             return
         self.touched.add(self.rest_mkt(w))
         if not self.save():  # every time: an order we couldn't note down (or a kill a full disk lost) must not go out
@@ -1151,9 +1159,9 @@ class Runner:
             return f"Polymarket US buying power ${bp:.2f} < ${need:.2f} needed for hedges"
         return self.kalshi_short(w)
 
-    def promised(self):
-        """The orders whose Kalshi cash is spoken for."""
-        return list(self.resting.values())
+    def kalshi_need(self, shard, orders):
+        """Kalshi cash these orders need on one exchange."""
+        return sum(self.kalshi_cost(o, o["count"] - o["filled"]) for o in orders if o.get("shard") == shard and o["count"] > o["filled"])
 
     def kalshi_cost(self, o, n):
         """Kalshi cash n contracts of this order can take."""
@@ -1164,7 +1172,7 @@ class Runner:
         shard is subtracted: if Kalshi's balance is already net of them this only makes us place fewer orders."""
         if not self.k_cash_read:  # once per sync: Kalshi allows one balance read a second
             self.k_cash = self.call("kalshi", self.k.shard_cash)
-            self.k_cash_read = True
+            self.k_cash_read, self.k_cash_at = True, self.clock()
         if self.k_cash is None:
             return ""
         if w["ticker"] not in self.shards:
@@ -1173,9 +1181,7 @@ class Runner:
             except Exception as e:  # noqa: BLE001  (public data; not a trading error)
                 return f"Kalshi exchange shard unknown: {e}"
         shard = self.shards[w["ticker"]]
-        cost = self.kalshi_cost
-        need = cost(w, w["count"]) + sum(cost(o, o["count"] - o["filled"]) for o in self.promised()
-                                         if o.get("shard") == shard and o["count"] > o["filled"])
+        need = self.kalshi_need(shard, [*self.resting.values(), dict(w, filled=0.0, shard=shard)])
         cash, b = self.k_cash.get(shard, 0.0), self.limits["bankroll"]
         keep = b.get("reserve_kalshi", b.get("reserve_per_venue", 0.0))  # on each exchange: cash on another can't pay its fees
         return "" if need <= cash - keep + 1e-9 else \
@@ -1193,11 +1199,11 @@ class Runner:
             self.save()
 
     def reprice(self):
-        """cancel_if_hedge_moves: re-read up to 10 resting orders' hedge books per pass, round robin."""
+        """cancel_if_hedge_moves: re-read up to REPRICE_N resting orders' hedge books per pass, round robin."""
         if not self.ph("cancel_if_hedge_moves", True) or not self.resting:
             return
         ids = list(self.resting)
-        batch = [ids[(self.rr + i) % len(ids)] for i in range(min(10, len(ids)))]
+        batch = [ids[(self.rr + i) % len(ids)] for i in range(min(self.REPRICE_N, len(ids)))]
         self.rr = (self.rr + len(batch)) % max(1, len(ids))
         now = self.clock()
         for oid in batch:
