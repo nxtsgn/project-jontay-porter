@@ -38,7 +38,7 @@
   },
 
   "portfolio": {
-    "_2026_12_27_note": "Nii 2026-12-27: per side $25 -> $5 on every trade (props included) and minimum resting-order edge 2c -> 1c, for more fills: in the Dec 10-25 paper replay with one $49 pool, $25/2c filled 12 orders (-$11.18 as settled) and $5/1c filled 29 (-$3.27); with the real Kalshi cash split, 10 vs 24. Both lost money. Replaces the size in _2026_12_24_note; count limits stay at 1000 and every stop and unhedged limit is unchanged. Worst cases: one unhedgeable order can lose ~$5 x the bet-size multiplier (up to $15 at 3x); several orders on one game can still fill one-sided together, limited only by Kalshi cash on that exchange",
+    "_2026_12_27_note": "Nii 2026-12-27: per side $25 -> $5 on every trade (props included) and minimum resting-order edge 2c -> 1c, for more fills: in the Dec 10-25 paper replay with one $49 pool, $25/2c filled 12 orders (-$11.18 as settled) and $5/1c filled 29 (-$3.27); with the real Kalshi cash split, 10 vs 24. Both lost money. Replaces the size in _2026_12_24_note; count limits stay at 1000 and every stop and unhedged limit is unchanged. Worst cases: one unhedgeable order can lose ~$5 x the bet-size multiplier (up to $15 at 3x); several orders on one game can still fill one-sided together, limited only by the cash on the venue the orders wait on",
     "_2026_12_24_note": "Nii 2026-12-24: live bot sized more like paper. Per side $10 (props $5) -> $25 on every trade; count limits (open hedges 12, per game 2, props 4) effectively removed (1000); max_contracts 50 -> 2500 so the $25 cap, Polymarket US depth and cash decide size. Loss stops ($5 daily, $15 total), unhedged limits ($5 pause trigger, 15 s kill over $1), bankroll per venue and allowed sports unchanged. Worst cases: one unhedgeable order can lose ~$25 x the bet-size multiplier (up to $75 at 3x); several orders on one game can fill one-sided together, limited only by Kalshi cash on that exchange; a hedged prop can lose one leg if the player doesn't play. The stops act only after a loss",
     "_2026_12_08_note": "loosened for practice (user approved 2026-12-08): open hedges 6->12, prop hedges 2->4, max contracts 25->50, hedge depth multiple 2->1.5 (order up to 2/3 of the profitable hedge depth). Dollar caps, unhedged limits and loss limits unchanged",
     "max_open_hedges": 1000,
@@ -59,6 +59,8 @@
 
   "allowed": {
     "strategies": ["taker_arb", "kalshi_maker_pmus_hedge"],
+    "rest_on": "polymarket_us",
+    "_rest_on_note": "which venue the LIVE bot's orders wait on. polymarket_us (Nii 2026-12-27: start resting on Polymarket instead of Kalshi, live) = scripts/live_reverse.py: wait on Polymarket US, hedge each fill on Kalshi, soonest games first. kalshi = the original direction. Read only when jontay-live starts. The trader's own picks (paper) still rest on Kalshi",
     "sports": ["nba", "nfl", "nhl", "cfb", "cbb", "wcbb", "epl", "ucl", "uel", "uecl", "lal", "bun", "sea", "eflch"],
     "market_types": ["moneyline", "spread", "total", "prop"],
     "enter_only_if_game_starts_within_hours": 48,

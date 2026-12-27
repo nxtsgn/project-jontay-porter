@@ -18,13 +18,19 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   - Growth is capped at **3×** (`max_scale`) and shrinking stops at **0.5×**. Raise the cap once the results justify it.
   - Profit percentages, the number of open positions and the time limits don't change.
 
-## Reverse direction (practice test only, not covered by these rules yet)
-- Since Dec 9 the bot also tests the mirror image: an order **waits on Polymarket US** (no fee for resting orders there) and
-  the hedge is **bought on Kalshi** (7% taker fee) when it fills. It runs at full size on the Oracle server, separate from the
-  practice trader, and isn't in `allowed.strategies`, so it can't trade real money. If it proves itself, it
-  gets its own limits here first.
-- Polymarket US fills can be as small as 0.01 contract. Fills under 1 contract are collected and hedged together once a whole
-  contract is waiting (or when the order ends), because Kalshi's fee rounds up to at least 1¢ per order.
+## Which way round: orders wait on Polymarket US (since Dec 27, 2026)
+- You chose to switch the live bot from waiting on Kalshi to **waiting on Polymarket US**. When an order fills there, the bot
+  **buys the hedge on Kalshi** straight away. Setting: `allowed.rest_on`; `"kalshi"` goes back. It takes effect when the bot restarts.
+- Why: in practice (Dec 10–25) this way round filled 76 orders against 37. But 33 of those were under one contract, and one
+  unhedged fill put $41 at risk at practice size ($50). It had never run with real money before the switch.
+- **Fees:** Polymarket US charges nothing on waiting orders. Kalshi charges its full taker fee on the hedge (7% × price × (1 − price)),
+  already taken off the minimum profit below.
+- **Soonest games first**, because those fill the most, until Polymarket US's money is used up. The learner doesn't rank or skip these.
+- **Small fills:** Polymarket US can fill as little as 0.01 contract. Less than 1 contract waits for more, or until the order ends,
+  and is then hedged together. Until then it is unhedged (under $1 per order) and isn't counted as such on the dashboard.
+- **It doesn't outbid itself:** if the best price is already the bot's own order, the order stays where it is.
+- **Everything else on this page applies the same way**, with the two venues swapped where the text says orders wait on Kalshi.
+  The paper test and its picks still wait on Kalshi, and the $50 practice test of this direction keeps running.
 
 ## Each trade
 - **Max $5 per leg** (one side of a hedge on one venue, per order), props included ($25 from Dec 24 to 27, 2026; $10, props
@@ -41,7 +47,7 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
 - **Minimum profit after fees:**
   - Taker-taker hedges (both sides bought immediately): **1¢ per contract**.
   - Resting-order hedges (Kalshi order waits, Polymarket US hedge bought when it fills): **1¢ per contract** (2¢ until
-    Dec 27, 2026). Thinner than before: a hedge that
+    Dec 27, 2026; the same with the venues swapped). Thinner than before: a hedge that
     fills at the full 3¢ of allowed slippage below can lock in a loss of about 2¢ a contract (about 1¢ at the old minimum).
 - **Too good to be real = skipped.** A "profit" over **15¢ per contract** is almost always a bad or stale quote or a glitched
   market, and exchanges usually cancel trades at obviously wrong prices. The bot skips these, never counts them as profit,
@@ -170,7 +176,7 @@ The resting-order strategy needs the bot to hedge within **seconds** of a fill, 
 - **It can restart without you.** A push alone never restarts a live bot. But the server restarts it by itself after a crash or a
   reboot, and it then runs whatever code and config was last fetched from `main`. So treat anything pushed to `main` as able to go
   live at any time.
-- **Every start cancels all resting orders** on the Kalshi account, including ones you placed yourself. The first log line says
+- **Every start cancels all resting orders** on both the Kalshi and Polymarket US accounts, including ones you placed yourself. The first log line says
   LIVE or DRY_RUN and names any gate that is still closed.
 - **After a kill,** a restart alone doesn't clear it. First check both venues for a position without its hedge, because a reset
   also wipes the bot's list of unhedged fills, its position records and its balance high point.
