@@ -25,7 +25,13 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   unhedged fill put $41 at risk at practice size ($50). It had never run with real money before the switch.
 - **Fees:** Polymarket US charges nothing on waiting orders. Kalshi charges its full taker fee on the hedge (7% × price × (1 − price)),
   already taken off the minimum profit below.
-- **Soonest games first**, because those fill the most, until Polymarket US's money is used up. The learner doesn't rank or skip these.
+- **Soonest games first**, because those fill the most, up to **30 waiting orders**. The learner doesn't rank or skip these.
+- **Hedge money:** each Kalshi exchange must hold enough to hedge every waiting order of the **2 games that need the most**, not of
+  all games at once (you approved this Dec 27, because fills are rare and most of the cash sat idle). After each fill, orders the
+  remaining cash can't cover are cancelled. **The risk:** if orders of three or more games fill within seconds, a hedge could go
+  unpaid. That can lose up to about $5 per order, and the bot stops itself after 15 seconds.
+- **Waiting orders can add up to more than the money on Polymarket US.** It lets orders in different markets share the same cash
+  and cancels those it can't fund after a fill.
 - **Small fills:** Polymarket US can fill as little as 0.01 contract. Less than 1 contract waits for more, or until the order ends,
   and is then hedged together. Until then it is unhedged (under $1 per order) and isn't counted as such on the dashboard.
 - **It doesn't outbid itself:** if the best price is already the bot's own order, the order stays where it is.

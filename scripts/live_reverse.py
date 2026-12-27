@@ -2,10 +2,12 @@
 immediate-or-cancel order (Kalshi's taker fee applies). Chosen with allowed.rest_on = "polymarket_us" in the config; live only.
 Everything not in this file (loss stops, kill switches, caps, position checks, logs) is live_runner.Runner's.
 
+Hedge cash       Kalshi must be able to pay for every order of the reverse_cover_games games that need the most, on each of its
+                 exchanges, not for all games at once: fills are rare. After a fill, trim() cancels what the cash left can't cover.
 Which orders     data/paper/reverse_plans.csv, which the collector replaces every run. select() applies the rules: allowed
-                 sports, $ per side, minimum profit after fees, bankroll. Soonest game first: those orders fill the most.
+                 sports, $ per side, minimum profit after fees. Soonest game first: those orders fill the most.
 Fills            Polymarket US gives an order's filled total, not a feed we have proven, so the open orders are read every
-                 0.4 s (OrderWatch) and a change rings the bell. An order that left the open list is read by itself until its
+                 0.5 s (OrderWatch) and a change rings the bell. An order that left the open list is read by itself until its
                  final state is known, so a fill that beat a cancel is still hedged.
 Small fills      Polymarket US fills down to 0.01 contract. Under MIN_HEDGE contracts wait for more, or for the order's end.
 Lost replies     every hedge has our own id, saved before it is sent. If Kalshi doesn't answer, that id is looked up before
@@ -25,7 +27,7 @@ from learn import market_kind
 from live_runner import ApiError, Runner, now_iso, signed
 
 MIN_HEDGE = 1.0  # contracts
-WATCH_S = 0.4
+WATCH_S = 0.5
 LOOKUP_AFTER_S = 2.0  # a hedge whose reply was lost counts as "never arrived" only if Kalshi doesn't list it this long after
 RECANCEL_S = 10  # an order still open this long after its cancel is cancelled again
 FINAL = {"ORDER_STATE_FILLED", "ORDER_STATE_CANCELED", "ORDER_STATE_REJECTED", "ORDER_STATE_EXPIRED"}
@@ -52,12 +54,11 @@ def select(rules, run, plans, now, taken=()):
         return None, f"trader status: {run['status']}"
     if now - lr.epoch(run["ts_utc"]) > lr.STALE_RUN_S:
         return None, f"trader's last run {run['ts_utc']} is over {lr.STALE_RUN_S // 60} min old (collector stalled?)"
-    ph, pf, al, b = rules["per_hedge"], rules["portfolio"], rules["allowed"], rules["bankroll"]
-    left = b["polymarket_us_start"] - b.get("reserve_polymarket_us", b.get("reserve_per_venue", 0.0))
+    ph, pf, al = rules["per_hedge"], rules["portfolio"], rules["allowed"]
     out, taken = {}, set(taken)
     for p in sorted(plans, key=lambda p: (p.get("event_time") or "9", -float(p["edge_at_plan"]))):
         if now - lr.epoch(p["placed_ts"]) > lr.STALE_RUN_S or not p.get("event_time") \
-                or p["rest_id"] in taken or p["hedge_id"] in taken:  # one order per market, or it would use up money for nothing
+                or p["rest_id"] in taken or p["hedge_id"] in taken:  # one order per market
             continue
         hours = (lr.epoch(p["event_time"]) - now) / 3600
         # a margin line at 0 is a moneyline whichever way round the pair is
@@ -68,7 +69,7 @@ def select(rules, run, plans, now, taken=()):
             continue
         px, hp, coef = float(p["rest_px"]), float(p["hedge_px_at_plan"]), float(p["hedge_fee_coef"])
         cap = pf["max_cost_per_prop_leg"] if kind == "prop" or live_games.is_prop(p["rest_id"]) else ph["max_cost_per_leg"]
-        n = math.floor(min(float(p["contracts"]), ph["max_contracts"], cap / px, cap / hp, left / px) + 1e-9)
+        n = math.floor(min(float(p["contracts"]), ph["max_contracts"], cap / px, cap / hp) + 1e-9)
         if n < ph["min_contracts"]:
             continue
         edge = edge_of(px, hp, coef, n) * 100
@@ -79,7 +80,6 @@ def select(rules, run, plans, now, taken=()):
         out[key] = dict(key=key, ticker=p["hedge_id"], hedge_slug=p["rest_id"], raw_side=p["rest_raw_side"], px=px, count=float(n),
                         hedge_raw=p["hedge_raw_side"], hedge_limit=limit, hedge_plan=hp, fee_coef=coef, event_time=p["event_time"],
                         sport=p["sport"], best_bid=float(p["rest_bid"]))
-        left -= n * px
         taken |= {p["rest_id"], p["hedge_id"]}
     return out, ""
 
@@ -201,6 +201,7 @@ class OrderWatch(threading.Thread):
 # ======================================================================================================== runner
 class ReverseRunner(Runner):
     rest_venue, hedge_venue = "polymarket_us", "kalshi"
+    REPRICE_N = 15
     TEND_WAITS = (0,)  # the order's own state is read, which doesn't trail
 
     @property
@@ -248,6 +249,8 @@ class ReverseRunner(Runner):
         if any(not o.get("final") and w["hedge_slug"] == o["hedge_slug"] for o in self.gone.values()):
             self.sync_soon(lr.GONE_SETTLE_S)
             return "its last order just ended"
+        if len(self.resting) >= self.pf("reverse_max_resting", 30):
+            return f"{len(self.resting)} orders waiting (limit {self.pf('reverse_max_resting', 30)})"
         return super().over_cap(w, held)
 
     def hedge_edge(self, o, hedge_px):
@@ -265,18 +268,71 @@ class ReverseRunner(Runner):
         return dict(body, tif="TIME_IN_FORCE_GOOD_TILL_DATE", goodTillTime=now_iso(now + lr.ORDER_LIFE_S))
 
     def cash_short(self, w):
-        bp = self.call("polymarket_us", self.p.buying_power)  # already net of our open orders
+        if not self.k_cash_read:  # a new sync: both balances are read again, once
+            self.bp = None
+        short = self.kalshi_short(w)
+        if short:
+            return short
+        if self.bp is None:
+            # Polymarket US lets waiting orders in different markets share the same money, and cancels those it can no longer
+            # fund after a fill, so each order only has to fit by itself
+            self.bp = self.call("polymarket_us", self.p.buying_power)
         b = self.limits["bankroll"]
-        bp -= b.get("reserve_polymarket_us", b.get("reserve_per_venue", 0.0))
-        if w["count"] * w["px"] > bp + 1e-9:
-            return f"Polymarket US buying power ${bp:.2f} < ${w['count'] * w['px']:.2f} for the order"
-        return self.kalshi_short(w)
+        bp = self.bp - b.get("reserve_polymarket_us", b.get("reserve_per_venue", 0.0))
+        return "" if w["count"] * w["px"] <= bp + 1e-9 else \
+            f"Polymarket US buying power ${bp:.2f} < ${w['count'] * w['px']:.2f} for the order"
 
     def kalshi_cost(self, o, n):
         return n * o["hedge_limit"] + max(fee("kalshi", o["fee_coef"], p, max(1, math.ceil(n))) for p in (o["hedge_limit"], o["hedge_plan"]))
 
-    def promised(self):
-        return [*self.resting.values(), *(o for o in self.gone.values() if not o.get("final"))]
+    def kalshi_need(self, shard, orders):
+        """The most hedge cash that orders of any reverse_cover_games games can need, plus fills still being hedged. Orders that
+        ended but whose final state isn't known yet still count."""
+        games = {}
+        for o in [*orders, *(o for o in self.gone.values() if not o.get("final") and not o.get("trimmed"))]:
+            if o.get("shard") == shard and o["count"] > o["filled"]:
+                g = live_games.game_of(o["hedge_slug"])
+                games[g] = games.get(g, 0.0) + self.kalshi_cost(o, o["count"] - o["filled"])
+        owed = sum(self.kalshi_cost(x["o"], x["left"]) for x in self.pending if x["o"].get("shard") == shard and x["left"] >= 0.01)
+        return owed + sum(sorted(games.values(), reverse=True)[:self.pf("reverse_cover_games", 2)])
+
+    def trim(self):
+        """Cancel orders until the cash on each exchange covers the rest again, largest game first, its latest order first."""
+        if self.k_cash is None:
+            return
+        b = self.limits["bankroll"]
+        keep = b.get("reserve_kalshi", b.get("reserve_per_venue", 0.0))
+        for shard in {o.get("shard") for o in self.resting.values()}:
+            while True:
+                mine = {oid: o for oid, o in self.resting.items() if o.get("shard") == shard}
+                if not mine or self.kalshi_need(shard, mine.values()) <= self.k_cash.get(shard, 0.0) - keep + 1e-9:
+                    break
+                games = {}
+                for o in mine.values():
+                    g = live_games.game_of(o["hedge_slug"])
+                    games[g] = games.get(g, 0.0) + self.kalshi_cost(o, o["count"] - o["filled"])
+                top = max(games, key=games.get)
+                oid = [k for k, o in mine.items() if live_games.game_of(o["hedge_slug"]) == top][-1]
+                self.cancel_one(oid, "not enough Kalshi cash left to hedge it")
+                if oid in self.resting:  # the cancel didn't get through: tried again within a minute
+                    break
+                self.gone[oid]["trimmed"] = True  # or it would go on counting until its final state is read
+
+    def hedge_pending(self):
+        spent, self.spent = getattr(self, "spent", False), False
+        super().hedge_pending()
+        if self.spent or spent:
+            if self.hedging():  # hedge first
+                self.spent = True
+            else:
+                self.trim()
+
+    def reconcile(self):
+        super().reconcile()
+        if self.resting and not self.killed:  # the cash may also have changed without us (a transfer, a withdrawal)
+            if self.clock() - self.k_cash_at > 1.5:  # Kalshi allows one balance read a second
+                self.k_cash, self.k_cash_at = self.call("kalshi", self.k.shard_cash), self.clock()
+            self.trim()
 
     # ------------------------------------------------------------------ fills
     def new_fills(self):
@@ -364,6 +420,7 @@ class ReverseRunner(Runner):
     def paid(self, o, res):
         """The cash is gone from that exchange until the balance is read again."""
         got, avg, cost, _ = res
+        self.spent = self.spent or bool(got)
         if got and self.k_cash and self.shards.get(o["ticker"]) in self.k_cash:
             self.k_cash[self.shards[o["ticker"]]] -= got * avg + (cost or 0.0)
         return res
