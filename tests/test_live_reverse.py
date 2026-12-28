@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,6 +31,9 @@ class P(FakePmus):
     def __init__(self):
         super().__init__(cash=49.0)
         self.o, self.fail, self.cancel_alls, self.bodies, self.stuck = {}, False, 0, [], False
+
+    def busy(self):
+        return False
 
     def place(self, body):
         if self.fail:
@@ -270,6 +274,139 @@ class HedgeCash(Base):
         self.plans = [plan(i) for i in range(35)]
         self.r.sync()
         self.assertEqual(len(self.p.bodies), 30)
+
+    def refuse(self, on=True):
+        self.p.open_orders = (lambda: (_ for _ in ()).throw(lr.Busy("polymarket_us GET /v1/orders/open: HTTP 429"))) if on else \
+            P.open_orders.__get__(self.p)
+
+    def test_refused_reads_are_not_a_kill(self):
+        """2026-12-27 19:04 UTC: three 429s in 3 s stopped the bot."""
+        self.r.sync()
+        self.r.poll_fills()
+        self.refuse()
+        for _ in range(4):
+            self.t[0] += 1.5
+            self.r.guarded(self.r.poll_fills)
+        self.assertEqual((self.r.killed, len(self.r.resting), self.p.cancel_alls), (None, 1, 0))
+        self.refuse(False)
+        self.p.fill("p1", 9)
+        self.r.poll_fills()
+        self.assertEqual(len(self.k.hedges), 1)
+
+    def test_blind_cancels_then_kills(self):
+        self.r.sync()
+        self.r.poll_fills()
+        self.refuse()
+        self.p.fill("p1", 4)  # unseen
+        for _ in range(6):
+            self.t[0] += 1.5
+            self.r.guarded(self.r.poll_fills)
+        self.assertEqual((self.r.killed, self.r.resting, self.p.cancel_alls), (None, {}, 1))
+        for _ in range(36):
+            self.t[0] += 1.5
+            self.r.guarded(self.r.poll_fills)
+        self.assertIn("HTTP 429", self.r.killed["reason"])
+        self.refuse(False)  # stopped, but what filled unseen is still hedged
+        self.r.poll_fills()
+        self.assertEqual([h[3] for h in self.k.hedges], [4])
+
+    def test_a_full_fill_whose_own_read_is_refused(self):
+        """The open list can still be read, but the order that left it can't: that is blindness too."""
+        self.plans = [plan(i) for i in range(3)]
+        self.r.sync()
+        self.r.poll_fills()
+        self.p.fill("p1", 9)
+        self.p.order = lambda oid: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
+        for _ in range(6):
+            self.t[0] += 1.5
+            self.r.poll_fills()
+        self.assertEqual((self.r.killed, self.r.resting, self.p.cancel_alls), (None, {}, 1))
+        order = []
+        self.p.order = lambda oid: order.append(oid) or P.order(self.p, oid)
+        self.refuse()  # only that one read gets through
+        self.r.poll_fills()
+        self.assertEqual((order[0], len(self.k.hedges)), ("p1", 1))
+
+    def test_a_long_sync_is_not_blindness(self):
+        self.r.sync()
+        self.r.poll_fills()
+        self.t[0] += 30
+        self.refuse()
+        self.r.poll_fills()
+        self.assertEqual(self.p.cancel_alls, 0)
+
+    def test_the_watch_steps_aside_after_a_refusal(self):
+        self.r.sync()
+        self.refuse()
+        w = rv.OrderWatch(self.r)
+        w.look()
+        self.assertEqual(self.r.blind_since, self.t[0])
+        self.refuse(False)
+        self.p.open_orders = mock.Mock(side_effect=self.p.open_orders)
+        w.look()
+        self.assertEqual((self.p.open_orders.call_count, self.r.bell.is_set()), (0, True))
+        self.r.poll_fills()
+        self.assertIsNone(self.r.blind_since)
+
+    def test_a_cancel_that_keeps_failing_becomes_a_cancel_all(self):
+        self.r.sync()
+        self.p.cancel = lambda *a: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
+        self.book = [(0.75, 500.0)]
+        self.r.reprice()
+        self.assertEqual((len(self.r.resting), self.p.cancel_alls), (1, 0))
+        self.t[0] += 10
+        self.p.cancel_all = mock.Mock(return_value=(True, {}))
+        self.r.reprice()
+        self.assertEqual((self.r.resting, self.p.cancel_all.call_count), ({}, 1))
+
+    def test_a_cancel_that_failed_long_ago_does_not_count(self):
+        self.plans = [plan(i) for i in range(2)]
+        self.r.sync()
+        self.p.cancel = lambda *a: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
+        self.p.cancel_all = mock.Mock(return_value=(True, {}))  # the fake's own goes through cancel()
+        self.r.cancel_one("p1", "x")
+        self.t[0] += 300
+        self.r.cancel_one("p1", "x")
+        self.assertEqual((len(self.r.resting), self.p.cancel_all.call_count), (2, 0))
+        self.t[0] += 10
+        for oid in list(self.r.resting):  # the first takes all down; the second is gone by then
+            self.r.cancel_one(oid, "x")
+        self.assertEqual((self.r.resting, self.p.cancel_all.call_count), ({}, 1))
+
+    def test_a_refused_placement(self):
+        self.p.place = lambda body: (_ for _ in ()).throw(lr.Busy("HTTP 429"))
+        self.r.errors["polymarket_us"] = 2
+        self.r.place(self.r.sized(list(self.r.desired(self.r.source(), self.t[0])[0].values())[0]), self.t[0])
+        self.assertEqual((self.r.lost_until, self.p.cancel_alls, self.r.resting), (0, 0, {}))
+        self.assertEqual(self.rows("live_orders.csv")[-1]["detail"][:8], "refused:")
+
+    def test_orders_of_the_last_process_while_refused(self):
+        """cancel_all failed at the start: it is tried again every few seconds."""
+        self.r.sync()
+        self.r = self.make()
+        self.r.lost()
+        self.refuse()
+        real, self.p.cancel_all = self.p.cancel_all, mock.Mock(return_value=(False, {}))
+        for _ in range(12):
+            self.t[0] += 1.5
+            self.r.poll_fills()
+        self.assertGreaterEqual(self.p.cancel_all.call_count, 3)
+        self.p.cancel_all = real
+        self.t[0] += 3
+        self.r.poll_fills()
+        self.assertEqual(self.p.open_orders.__name__ and [o["state"] for o in self.p.o.values()], ["ORDER_STATE_CANCELED"])
+
+    def test_other_errors_still_kill(self):
+        self.r.sync()
+        self.p.open_orders = lambda: (_ for _ in ()).throw(lr.ApiError("HTTP 503"))
+        for _ in range(3):
+            self.r.guarded(self.r.poll_fills)
+        self.assertIn("3 API errors", self.r.killed["reason"])
+
+    def test_nothing_new_while_busy(self):
+        self.p.busy = lambda: True
+        self.r.sync()
+        self.assertEqual((self.p.bodies, self.rows("live_orders.csv")), ([], []))
 
     def busy_venue(self, n=30):
         """n orders resting; Polymarket US answers 5 single-order reads per pass and refuses the rest."""
@@ -528,6 +665,50 @@ class KalshiSide(unittest.TestCase):
 
     def test_fills_not_listed_yet_counts_the_limit(self):
         self.assertEqual(self.answer([])[0][1], 0.30)
+
+
+class TooManyRequests(unittest.TestCase):
+    """PmusRest itself, with signed() faked."""
+
+    def setUp(self):
+        self.sent, self.answer, self.now = [], None, [1000.0]
+        rv.PmusRest._hold, rv.PmusRest._refused, rv.PmusRest._last = 0.0, 0, 0.0
+        self.addCleanup(lambda: (setattr(rv.PmusRest, "_hold", 0.0), setattr(rv.PmusRest, "_refused", 0), setattr(rv.PmusRest, "_last", 0.0)))
+
+        def signed(venue, method, base, path, *a, **kw):
+            self.sent.append(path)
+            if self.answer:
+                raise lr.ApiError(self.answer)
+            return 200, dict(id="x", orders=[], balances=[], positions={}, eof=True)
+        clock = mock.Mock(monotonic=lambda: self.now[0], sleep=lambda s: self.now.__setitem__(0, self.now[0] + s))
+        for p in (mock.patch.object(rv, "signed", signed), mock.patch.object(lr, "signed", signed), mock.patch.object(rv, "time", clock)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.p = rv.PmusRest()
+
+    def test_waits_after_a_refusal_then_carries_on(self):
+        self.answer = "polymarket_us GET /v1/orders/open: HTTP 429 error code: 1015"
+        self.assertRaises(lr.Busy, self.p.open_orders)
+        for fn in (self.p.open_orders, self.p.buying_power, self.p.positions, lambda: self.p.order("a"), lambda: self.p.cancel("a", "m")):
+            self.assertRaises(lr.Busy, fn)
+        self.assertRaises(lr.Busy, self.p.place, {"quantity": 5})
+        self.assertEqual(len(self.sent), 1)
+        self.now[0] += 2.1
+        self.assertRaises(lr.Busy, self.p.open_orders)
+        self.now[0] += 2.1
+        self.assertTrue(self.p.busy())  # 3 s the second time
+        self.assertRaises(lr.ApiError, self.p.cancel_all)  # goes out all the same
+        self.now[0] += 1
+        self.answer = None
+        self.assertEqual(self.p.open_orders(), {})
+        self.assertEqual((self.p.busy(), rv.PmusRest._refused), (False, 0))
+
+    def test_other_errors_pass_through(self):
+        self.answer = "polymarket_us POST /v1/orders: timed out"
+        with self.assertRaises(lr.ApiError) as c:
+            self.p.place({"quantity": 5})
+        self.assertNotIsInstance(c.exception, lr.Busy)  # may have arrived: the runner's "no answer" handling
+        self.assertFalse(self.p.busy())
 
 
 class EntryPoint(unittest.TestCase):

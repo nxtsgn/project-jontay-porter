@@ -31,6 +31,8 @@ import urllib.request
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 
+import pmus_pace
+
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "data" / "paper" / "opportunities.csv"
 CANDS = ROOT / "data" / "paper" / "taker_candidates.csv"  # every depth-checked candidate, profitable or not (for learning)
@@ -157,10 +159,14 @@ def hedges(rows, ts, contracts=50, max_spread=0.10, min_net=0.0):
 
 # ---------------------------------------------------------------- order-book depth (contracts available at the quoted ask)
 def _get(url):
+    if "polymarket.us" in url and pmus_pace.holding():
+        return None
+    pmus_pace.pace(url)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
             return json.load(r)
     except Exception as e:  # noqa: BLE001
+        pmus_pace.refused(url, e)
         print(f"WARN depth {url[:120]}: {e}", file=sys.stderr)
         return None
 

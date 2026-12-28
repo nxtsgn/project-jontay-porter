@@ -101,8 +101,13 @@ def combine(a, b):
     return "pre", ""
 
 
+def before(url):
+    """Called before every request. live_runner makes it wait its turn when the bot rests orders on Polymarket US."""
+
+
 def get(url, timeout=8):
     """Compressed: a Polymarket US event with every market in it is 550 kB, 23 kB gzipped."""
+    before(url)
     req = urllib.request.Request(url, headers={"User-Agent": "jontay-live-runner", "Accept": "application/json",
                                                "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(req, timeout=timeout) as r:

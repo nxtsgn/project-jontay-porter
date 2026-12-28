@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pmus_pace  # noqa: E402
 from find_arbs import f, fee, groups, kalshi_maker_fee, rank  # noqa: E402
 import paper_store  # noqa: E402
 
@@ -109,10 +110,12 @@ def epoch(s):
 def get(url, params, tries=4):
     """GET with backoff; Kalshi rate-limits (HTTP 429) when many plans are resolved at once."""
     for i in range(tries):
+        pmus_pace.pace(url)
         try:
             with urllib.request.urlopen(urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=UA), timeout=30) as r:
                 return json.load(r)
         except Exception as e:  # noqa: BLE001
+            pmus_pace.refused(url, e)
             if i == tries - 1:
                 print(f"WARN {url}: {e}", file=sys.stderr)
                 return None
@@ -320,9 +323,9 @@ def cancel_time(o, start, end):
     return None
 
 
-def hedge_levels(o):
+def hedge_levels(o, tries=4):
     """Polymarket US book for the hedge side as [(our price, qty)], cheapest first. Uses the live book at resolve time."""
-    h = get(f"https://gateway.polymarket.us/v1/markets/{o['hedge_id']}/book", {})
+    h = get(f"https://gateway.polymarket.us/v1/markets/{o['hedge_id']}/book", {}, tries)
     md = (h or {}).get("marketData") or {}
     raw_yes = (o["hedge_norm_side"] == "yes") != bool(int(o.get("hedge_flipped") or 0))
     if raw_yes:  # buy YES: lift offers
