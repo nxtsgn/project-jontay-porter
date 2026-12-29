@@ -14,7 +14,8 @@ import live_games  # noqa: E402
 import live_runner as lr  # noqa: E402
 from live_runner import ApiError, Runner, desired_orders  # noqa: E402
 
-find_arbs._SERIES_FEE["KXTEST"] = ("quadratic_with_maker_fees", 1.0)  # no network for fee lookups
+for series in ("KXTEST", "KXASC", "KXASTATC"):
+    find_arbs._SERIES_FEE[series] = ("quadratic_with_maker_fees", 1.0)  # offline fixtures
 T0 = 1_800_000_000.0
 RUN_TS = lr.now_iso(T0)
 EVENT = lr.now_iso(T0 + 6 * 3600)
@@ -601,6 +602,7 @@ class RealResults(Base):
         self.assertEqual(self.k.orders, {})
         self.assertIsNone(self.r.killed)
         self.t[0] += 24 * 3600
+        self.r.settlement = lambda ticker: None
         self.r.results()
         self.assertEqual(self.r.loss_stop, "")
 
@@ -1172,7 +1174,8 @@ class GamesOff(Base):
         state = Path(self.tmp.name) / "live_state.json"
         self.reset_with(None)
         kept = json.loads(state.read_text())
-        self.assertEqual((sorted(kept), kept["off_killed"], len(kept["fills"]["live"])), (["fills", "off_killed"], [self.G], 1))
+        self.assertEqual((kept["off_killed"], len(kept["fills"]["live"])), ([self.G], 1))
+        self.assertFalse({"killed", "pending", "peak"} & set(kept))
         for junk in ('{"mode": "li', ""):  # a cut-off state file can still be reset
             self.reset_with(junk)
             self.assertFalse(state.exists())
@@ -1279,7 +1282,9 @@ class Lost(Base):
         self.r.sync()
         self.t[0] += 20
         self.r.sync()
-        self.assertEqual(sorted(b["ticker"] for b in self.k.orders.values()), ["KXASC-27JAN15LALMIN-0", "KXASC-27JAN15LALMIN-1"])
+        # Other markets resume. The lost order's own market remains blocked across restart.
+        self.assertGreater(self.r.unsure["KXASC-27JAN15LALMIN-0"], self.t[0])
+        self.assertEqual(sorted(b["ticker"] for b in self.k.orders.values()), ["KXASC-27JAN15LALMIN-1", "KXASC-27JAN15LALMIN-2"])
 
     def test_it_expires_by_itself(self):
         self.t[0] += lr.ORDER_LIFE_S + 61
@@ -1381,7 +1386,8 @@ class Positions(unittest.TestCase):
     def test_pmus(self):
         k = lr.PmusLive()
         self.assertEqual(self.ask(k, (200, {"positions": {"s": {"netPosition": "-4"}}, "eof": True})), {"s": -4.0})
-        self.assertEqual(self.ask(k, (200, {})), {})
+        self.assertIsNone(self.ask(k, (200, {})))
+        self.assertEqual(self.ask(k, (200, {"positions": {}})), {})
         self.assertIsNone(self.ask(k, (404, {"error": "x"})))
         self.assertEqual(self.ask(k, (200, {"positions": {"s": {"netPosition": "1"}}, "nextCursor": "a"}),
                                   (200, {"positions": {"t": {"netPosition": "2"}}, "eof": True})), {"s": 1.0, "t": 2.0})

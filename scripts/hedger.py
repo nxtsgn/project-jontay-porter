@@ -102,7 +102,7 @@ def slippage():
 
 def quick_levels(o):
     """One try at a hedge's book, none just after a refusal: the next poll comes in 5 s. [] = not read."""
-    return [] if pmus_pace.holding() else hedge_levels(o, tries=1)
+    return hedge_levels(o, tries=1, skip_if_holding=True)
 
 
 class Hedger:

@@ -42,7 +42,7 @@ class LiveBook(unittest.TestCase):
                 w.writerows([ledger_row(1), ledger_row(2)])
             paths = dict(ORDERS=d / "o.csv", LEDGER=led, RUNS=d / "r.csv", LATEST=d / "l.csv",
                          MAKER_OUTCOMES=d / "mo.csv", MAKER_BAGS=d / "mb.csv")
-            with mock.patch.multiple(trader, **paths), mock.patch.object(trader, "live_allowed", lambda r: True), \
+            with mock.patch("find_arbs._get", return_value=None), mock.patch.multiple(trader, **paths), mock.patch.object(trader, "live_allowed", lambda r: True), \
                     mock.patch.object(trader, "grade_ledger", lambda now: None):
                 _, m = trader.cycle([], [plan(i) for i in range(6)], TS, rules)
                 with paths["RUNS"].open() as fh:

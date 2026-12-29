@@ -38,6 +38,8 @@ its hedge), live_status.json (heartbeat, mode, kill reason).
     python scripts/live_runner.py --data-dir ~/hedger-data            # run forever
     python scripts/live_runner.py --data-dir ~/hedger-data --status   # mode, gate, kill state
     python scripts/live_runner.py --data-dir ~/hedger-data --reset    # clear a kill (a person decides)
+    python scripts/live_runner.py --data-dir ~/hedger-data --reset --accept-positions   # ...and stop comparing against the old
+                                                                      # position record (after a person fixed positions by hand)
     python scripts/live_runner.py --verify-pmus SLUG                  # Polymarket US order PREVIEW (places nothing)
     python scripts/live_runner.py --kalshi-demo-smoke                 # one 1c post-only order on Kalshi DEMO, then cancel
 """
@@ -56,6 +58,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -88,6 +91,11 @@ LATE_RETRY_S, LATE_LOG_S = 10, 600  # after max_unhedged_seconds (bot already st
 FEED_PATH, FEED_SILENT_S = "/trade-api/ws/v2", 25  # Kalshi pings its feed every 10 s; silent for longer = dead, reconnect
 GONE_SETTLE_S = 3  # an order that just stopped resting still counts toward the caps: a last fill may not have shown up yet
 GONE_KEEP_S = 30 * 60  # how long a cancelled/expired order's late fills are still recognised (and hedged)
+CANCEL_TIMEOUT_S = 4  # a cancel that hangs must not hold up a hedge
+CANCEL_BUDGET_S = 4  # after a failed cancel-all: no further single cancel is started once this much time has gone into them
+UNSURE_S = 150  # no new order in a market whose last one got no answer: it may have filled before it was cancelled, and the
+#                 position check (every 60 s, twice in a row) has to see that first
+CANCEL_AGAIN_S = 5  # and how soon the rest is tried again
 ORDER_FIELDS = ["ts", "mode", "sent", "action", "venue", "market", "side", "price", "qty", "ok", "order_id", "detail"]
 FILL_FIELDS = ["mode", "hedge_key", "kalshi_order_id", "fill_id", "fill_ts", "seen_ts", "hedged_ts", "seconds_to_hedge",
                "ticker", "raw_side", "fill_px", "fill_qty", "kalshi_fee", "hedge_market", "hedge_side", "hedge_limit",
@@ -176,33 +184,61 @@ class Busy(ApiError):
     the bot may go without seeing its orders."""
 
 
-def signed(venue, method, base, path, query=None, body=None, timeout=10):
+def error_text(e):
+    """The body of an HTTP error, never empty and never an exception of its own (the body can be cut off too)."""
+    try:
+        text = e.read().decode(errors="replace")[:400]
+    except (http.client.HTTPException, OSError):
+        text = ""
+    return text or f"HTTP {e.code}"
+
+
+def parsed(what, raw):
+    """A reply as a dict. One we can't read is no answer at all: the request may have worked."""
+    try:
+        d = json.loads(raw) if raw else {}
+    except ValueError as e:
+        raise ApiError(f"{what}: unreadable reply {raw[:100]!r}") from e
+    if not isinstance(d, dict):
+        raise ApiError(f"{what}: unexpected reply {raw[:100]!r}")
+    return d
+
+
+def signed(venue, method, base, path, query=None, body=None, timeout=None):
+    """-> (HTTP status, reply). Raises ApiError whenever it isn't known what the request did."""
+    what = f"{venue} {method} {path}"
+    if timeout is None:
+        timeout = CANCEL_TIMEOUT_S if method == "DELETE" or path.endswith("/cancel") else 10
     hdr = (venues._kalshi_headers if venue == "kalshi" else venues._pmus_headers)(method, path)
     hdr["Accept"] = "application/json"
     url = base + path + (("?" + urllib.parse.urlencode(query)) if query else "")
     if method == "GET":
         try:
             raw = kept_get(url, hdr, timeout)
-            return 200, (json.loads(raw) if raw else {})
+            return 200, parsed(what, raw)
         except urllib.error.HTTPError as e:
-            text = e.read().decode(errors="replace")[:400]
+            text = error_text(e)
             if e.code in (400, 404, 409, 422):
                 return e.code, {"error": text}
-            raise ApiError(f"{venue} {method} {path}: HTTP {e.code} {text[:200]}") from e
+            raise ApiError(f"{what}: HTTP {e.code} {text[:200]}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise ApiError(f"{venue} {method} {path}: {e}") from e
+            raise ApiError(f"{what}: {e}") from e
     req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, headers=hdr, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read()
-            return r.status, (json.loads(raw) if raw else {})
+            status, raw = r.status, r.read()
     except urllib.error.HTTPError as e:
-        text = e.read().decode(errors="replace")[:400]
+        text = error_text(e)
         if e.code in (400, 404, 409, 422):
             return e.code, {"error": text}
-        raise ApiError(f"{venue} {method} {path}: HTTP {e.code} {text[:200]}") from e
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise ApiError(f"{venue} {method} {path}: {e}") from e
+        raise ApiError(f"{what}: HTTP {e.code} {text[:200]}") from e
+    except (http.client.HTTPException, OSError) as e:  # OSError: URLError and TimeoutError too; HTTPException: a reply cut off
+        raise ApiError(f"{what}: {e!r}") from e
+    d = parsed(what, raw)
+    if method == "POST" and (path == KPATH + "/portfolio/events/orders" and not d.get("order_id")
+                             or path == venues.PMUS_ORDER_PATH and not d.get("id") and not d.get("executions")):
+        raise ApiError(f"{what}: HTTP {status} without an order id: {str(d)[:200]}")
+    return status, d
 
 
 def pmus_levels(slug, raw_yes):
@@ -216,6 +252,26 @@ def pmus_levels(slug, raw_yes):
 
 
 # ======================================================================================================== venues
+def valid_id(value):
+    return isinstance(value, str) and bool(value.strip()) and value == value.strip()
+
+
+def position_quantity(row, primary, fallback):
+    value = row.get(primary, row.get(fallback))
+    if isinstance(value, bool):
+        return None
+    try:
+        n = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return n if math.isfinite(n) else None
+
+
+def check_placement_status(status):
+    if 200 <= status < 300 and status not in (200, 201):
+        raise ApiError(f"unknown order outcome: HTTP {status}")
+
+
 class KalshiLive:
     sent = 1
 
@@ -224,9 +280,15 @@ class KalshiLive:
 
     def place(self, body):
         st, d = signed("kalshi", "POST", self.base, KPATH + "/portfolio/events/orders", body=body)
+        check_placement_status(st)
         if st not in (200, 201):
             return None, 0.0, d.get("error", str(d))
-        return d["order_id"], float(d.get("remaining_count") or 0), ""
+        if not valid_id(d.get("order_id")):
+            raise ApiError("kalshi: invalid placement id")
+        try:
+            return d["order_id"], float(d["remaining_count"]), ""
+        except (KeyError, TypeError, ValueError) as e:
+            raise ApiError(f"kalshi order: incomplete reply {str(d)[:200]}") from e
 
     def cancel(self, order_id, ticker):
         st, d = signed("kalshi", "DELETE", self.base, f"{KPATH}/portfolio/events/orders/{order_id}", {"market_ticker": ticker})
@@ -276,10 +338,14 @@ class KalshiLive:
         for _ in range(10):
             q = {"limit": 200, **({"cursor": cursor} if cursor else {})}
             st, d = signed("kalshi", "GET", self.base, KPATH + "/portfolio/positions", q, timeout=4)
-            if st != 200 or "market_positions" not in d:
+            if st != 200 or not isinstance(d.get("market_positions"), list) or "error" in d:
                 return None
-            for p in d["market_positions"] or []:
-                v = float(p.get("position_fp") or p.get("position") or 0)
+            for p in d["market_positions"]:
+                if not isinstance(p, dict) or not valid_id(p.get("ticker")):
+                    return None
+                v = position_quantity(p, "position_fp", "position")
+                if v is None or p["ticker"] in out:
+                    return None
                 if v:
                     out[p["ticker"]] = v
             cursor = d.get("cursor")
@@ -296,22 +362,30 @@ class PmusLive:
         body = venues.pmus_order(slug, raw_side, limit_px, round(qty, 2))["body"]
         body.update(synchronousExecution=True, maxBlockTime="2")
         st, d = signed("polymarket_us", "POST", venues.PMUS_API, venues.PMUS_ORDER_PATH, body=body)
+        check_placement_status(st)
         if st not in (200, 201):
             return 0.0, None, 0.0, d.get("error", str(d))
         got = spend = fee_paid = 0.0
         for e in d.get("executions") or []:
             if e.get("type") in ("EXECUTION_TYPE_PARTIAL_FILL", "EXECUTION_TYPE_FILL"):
-                q = float(e.get("lastShares") or 0)
+                q = float(e["lastShares"])
+                if not math.isfinite(q) or q <= 0 or got + q > qty + 1e-9:
+                    raise ApiError("invalid Polymarket hedge execution")
                 px = e.get("lastPx")
                 px = float(px.get("value") if isinstance(px, dict) else px)
                 got += q
                 spend += q * (px if raw_side == "yes" else 1 - px)  # prices are YES prices on Polymarket US
                 c = e.get("commissionNotionalCollected")
                 fee_paid += float(c.get("value") if isinstance(c, dict) else (c or 0))
+        if not d.get("executions") and not valid_id(d.get("id")):
+            raise ApiError("unknown Polymarket hedge order")
         if not d.get("executions") and d.get("id"):  # synchronous wait ran out: ask for the order's final state
             st2, o = signed("polymarket_us", "GET", venues.PMUS_API, f"/v1/order/{d['id']}")
             o = o.get("order") or o
-            got = float(o.get("cumQuantity") or 0)
+            got = float(o["cumQuantity"])
+            if (st2 != 200 or not math.isfinite(got) or got < 0 or got > qty + 1e-9
+                    or (got < qty and o.get("state") not in ("ORDER_STATE_CANCELED", "ORDER_STATE_EXPIRED", "ORDER_STATE_REJECTED"))):
+                raise ApiError("unconfirmed Polymarket hedge quantity")
             ap = o.get("avgPx")
             ap = float((ap.get("value") if isinstance(ap, dict) else ap) or 0)
             # no price in the answer: count the worst one it can have been, our limit
@@ -326,17 +400,25 @@ class PmusLive:
         st, d = signed("polymarket_us", "GET", venues.PMUS_API, "/v1/account/balances")
         return sum(float(b.get("buyingPower") or 0) for b in d.get("balances") or [])
 
-    def positions(self):
+    def positions(self, request=None):
         """{slug: signed YES contracts}, or None if the answer can't be trusted to be complete."""
         out, cursor = {}, None
         for _ in range(10):
-            st, d = signed("polymarket_us", "GET", venues.PMUS_API, "/v1/portfolio/positions",
+            st, d = (request or signed)("polymarket_us", "GET", venues.PMUS_API, "/v1/portfolio/positions",
                            {"cursor": cursor} if cursor else None, timeout=4)
             if st != 200 or "error" in d:
                 return None
-            pos = d.get("positions") or {}
-            for slug, p in (pos.items() if isinstance(pos, dict) else ((x.get("marketSlug"), x) for x in pos)):
-                v = float(p.get("netPositionDecimal") or p.get("netPosition") or 0)
+            pos = d.get("positions")
+            if not isinstance(pos, (dict, list)) or (d.get("eof") is False and not d.get("nextCursor")):
+                return None
+            for slug, p in (pos.items() if isinstance(pos, dict) else enumerate(pos)):
+                if not isinstance(p, dict):
+                    return None
+                if isinstance(pos, list):
+                    slug = p.get("marketSlug")
+                v = position_quantity(p, "netPositionDecimal", "netPosition")
+                if not valid_id(slug) or v is None or slug in out:
+                    return None
                 if v:
                     out[slug] = v
             if d.get("eof") or not d.get("nextCursor"):  # no eof field can also mean "not the end"
@@ -541,6 +623,18 @@ def desired_orders(run, latest, plans, now):
 
 
 # ======================================================================================================== runner
+RECOVERY_KEYS = ("killed", "off_killed", "orders", "pending", "seen_fills", "touched", "book", "lost_until", "unsure", "peak", "settled")
+
+
+def restore_live(state):
+    """A sparse live snapshot replaces all simulation fields, even those omitted by reset."""
+    live = state.pop("live_recovery")
+    for key in RECOVERY_KEYS:
+        state.pop(key, None)
+    state.update(live, mode="live")
+    return state
+
+
 class Runner:
     """Rests on Kalshi, hedges on Polymarket US. live_reverse.ReverseRunner is the mirror image: it overrides the hooks below.
     Either way an order's "ticker" is its Kalshi market and "hedge_slug" its Polymarket US market; "raw_side"/"px" belong to
@@ -574,13 +668,33 @@ class Runner:
 
     def buy_hedge(self, x):
         o = x["o"]
-        return self.call("polymarket_us", self.p.buy_ioc, o["hedge_slug"], o["hedge_raw"], o["hedge_limit"], x["left"])
+        # Unlike the Kalshi client ID, an ambiguous PMUS hedge cannot safely be retried.
+        if x.get("pmus_unconfirmed"):
+            if not self.killed:
+                self.kill("unconfirmed Polymarket US hedge: reconcile both venues")
+            raise ApiError("Polymarket US hedge requires reconciliation")
+        if isinstance(self.p, PmusLive):
+            x["pmus_unconfirmed"] = True
+            self.save()  # block entries on disk errors but keep hedging
+        try:
+            result = self.call("polymarket_us", self.p.buy_ioc, o["hedge_slug"], o["hedge_raw"], o["hedge_limit"], x["left"])
+        except Exception:
+            if x.get("pmus_unconfirmed"):
+                self.kill("unconfirmed Polymarket US hedge: reconcile both venues")
+            raise
+        x.pop("pmus_unconfirmed", None)
+        return result
 
     def hedge_levels(self, o):
         return pmus_levels(o["hedge_slug"], o["hedge_raw"] == "yes")
 
     def settlement(self, market):
         return kalshi_settlement(market)
+
+    def unresolved(self, o):
+        """Could this order, no longer resting, still show a fill? On Polymarket US until its final state has been read, however long
+        that takes, unless the exchange has said it doesn't know the order ("missing"). On Kalshi every fill is listed by time."""
+        return o.get("rest") == "polymarket_us" and not o.get("final") and not o.get("missing")
 
     def not_yet_booked(self, venue, market):
         """Signed YES contracts we know are filled but have not booked (and hedged) yet."""
@@ -593,6 +707,18 @@ class Runner:
         self.rules = rules or trader.load_rules()
         self.state_file = self.dir / "live_state.json"
         st = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
+        # Keep live recovery data separate while a simulation writes its own state.
+        self.live_recovery = st.get("live_recovery")
+        if mode != "live" and st.get("mode") == "live":
+            self.live_recovery = {k: st[k] for k in RECOVERY_KEYS if k in st}
+            st = {k: v for k, v in st.items() if k not in RECOVERY_KEYS}
+        elif mode == "live" and self.live_recovery is not None:
+            st = restore_live(drop_first_tries(st, self.clock()))
+            self.live_recovery = None
+        elif mode == "live" and st.get("mode") in ("dry_run", "kalshi-demo"):
+            # A simulation without a prior live snapshot must not seed live safety state.
+            st = drop_first_tries(st, self.clock())
+            st = {k: v for k, v in st.items() if k not in RECOVERY_KEYS}
         self.killed = st.get("killed")  # survives restarts until a person runs --reset
         self.resting = {}  # kalshi order id -> spec + placed/expires
         # fills still (partly) unhedged and our own position count survive a restart: a crash must never forget a hedge
@@ -627,6 +753,10 @@ class Runner:
         self.note = ""
         self._had_pending = bool(self.pending)
         self.bell, self.feed = threading.Event(), None
+        self._hedging_now, self._cancel_after = False, None  # see hedges_first()
+        self.cancel_tries, self.cancel_failed_at = 0, 0.0
+        self.unsure = st.get("unsure", {}) if st.get("mode") == mode else {}
+        self.uncertain_checks = {}  # restart requires fresh position checks
         # caps and game status
         self.games = games or live_games.GameWatch(clock=clock)
         self.pos = None  # (read at, Kalshi positions, Polymarket US positions)
@@ -809,20 +939,20 @@ class Runner:
             if state == "started":
                 for oid, o in list(self.resting.items()):
                     if live_games.watch_key(o["ticker"], o["hedge_slug"]) == g:
+                        self.tend()
                         self.cancel_one(oid, f"game has started: {why}")
             if state != "off":
                 continue
             for oid, o in list(self.resting.items()):
                 if live_games.watch_key(o["ticker"], o["hedge_slug"]) == g:
+                    self.tend()
                     self.cancel_one(oid, f"game is off: {why}")
             name = g.split("|")[0]  # off_killed holds game names (saved state from before 2026-12-21 does too)
             if name not in self.off_killed and any(live_games.watch_key(tk, s) == g for tk, s in held.items()):
                 self.off_killed.add(name)
                 msg = f"a game we hold is off: {name} ({why})"
                 if self.killed:  # already stopped for another reason: whoever resets it must see this too
-                    self.killed["reason"] += f"; also {msg}"
-                    print(f"{now_iso()} {msg}", file=sys.stderr)
-                    self.save()
+                    self.also(msg)
                 else:
                     self.kill(msg)
 
@@ -900,6 +1030,7 @@ class Runner:
     # ------------------------------------------------------------------ kill
     def save(self):
         text = json.dumps(dict(
+            live_recovery=self.live_recovery, unsure=self.unsure,
             mode=self.mode, killed=self.killed, lost_until=self.lost_until, peak=self.peak, settled=self.settled, pending=self.pending, orders={**self.gone, **self.resting},
             off_killed=sorted(self.off_killed), seen_fills=sorted(self.seen_fills), touched=sorted(self.touched),
             book={f"{v}|{m}": q for (v, m), q in self.book.items()}, unlogged=self.unlogged,
@@ -917,28 +1048,87 @@ class Runner:
             self.killed = dict(reason=why, at=now_iso(self.clock()))
             self.save()
             print(f"{now_iso()} KILLED: {why}", file=sys.stderr)
-        self.cancel_everything(f"kill: {why}")
+        self.cancel_everything(f"kill: {why}", force=self.clock() < self.lost_until)
 
-    def cancel_everything(self, why, force=False):
+    def also(self, msg):
+        """Something else went wrong after the bot stopped: whoever resets it must see this too."""
+        self.killed["reason"] += f"; also {msg}"
+        print(f"{now_iso()} {msg}", file=sys.stderr)
+        self.save()
+
+    @contextmanager
+    def hedges_first(self):
+        """While fills are being read and hedged, cancel_everything() only notes what it was asked: it runs right after them.
+        (A kill still stops new orders at once.)"""
+        outer, self._hedging_now = self._hedging_now, True
+        try:
+            yield
+        finally:
+            self._hedging_now = outer
+            if not outer:
+                self.cancel_noted()
+
+    def cancel_noted(self):
+        if self._cancel_after is None:
+            return
+        (why, force), self._cancel_after = self._cancel_after, None
+        outer, self._hedging_now = self._hedging_now, False
+        try:
+            self.cancel_everything(why, force)
+        finally:
+            self._hedging_now = outer
+
+    def hedge_due(self):
+        """A fill is waiting to be read, or a hedge to be (re)tried."""
+        t = self.clock()  # x["next"] is LATE_RETRY_S after its last try
+        return self.bell.is_set() or any(t >= x.get("next", 0) - (0 if x.get("retry") else LATE_RETRY_S - HEDGE_RETRY_S)
+                                         for x in self.pending)
+
+    def cancel_everything(self, why, force=False, again=False):
+        """True if nothing rests any more. If the cancel-all fails, orders are cancelled one by one, but only for CANCEL_BUDGET_S and
+        until a hedge is due; sync() does the rest. Orders also expire on their own within ORDER_LIFE_S."""
         if not self.resting and not force:
+            if self.clock() >= self.lost_until:
+                self.cancel_failed_at = 0.0
             return True
+        if self._hedging_now:
+            self._cancel_after = (why, force or bool(self._cancel_after and self._cancel_after[1]))
+            return False
+        if self.killed and not (force or again) and 0 <= self.clock() - self.cancel_failed_at < CANCEL_AGAIN_S:
+            return False  # it failed a moment ago and sync() repeats it: callers going through many orders must not hold up hedges
+        self.cancel_tries += 1
+        refused = False
         try:
             ok, d = self.rest.cancel_all()  # not via call(): a kill must not recurse
         except ApiError as e:
-            ok, d = False, str(e)
-        self.log_order("cancel_all", self.rest_venue, "*", "", "", len(self.resting), ok, detail=why)
+            ok, d, refused = False, str(e), isinstance(e, Busy) or "HTTP 429" in str(e)
+        self.log_order("cancel_all", self.rest_venue, "*", "", "", len(self.resting), ok, detail=why if ok else f"{why} | {str(d)[:100]}")
         if ok:
+            self.cancel_failed_at = 0.0
             for oid in list(self.resting):
                 self.drop(oid)
-        else:  # cancel one by one; orders also expire on their own within ORDER_LIFE_S
-            for oid, o in list(self.resting.items()):
+            self.lost_until = 0
+        elif not refused:  # PmusRest already started the hold on 429. Skip individual cancels then.
+            t = self.clock()
+            # the ones not tried for longest first, so a few that hang can't keep the others up
+            for oid in sorted(self.resting, key=lambda k: self.resting[k].get("cancel_tried", 0)):
+                if self.clock() - t >= CANCEL_BUDGET_S or self.hedge_due():
+                    break
+                o = self.resting[oid]
+                o["cancel_tried"] = self.clock()
                 try:
                     if self.rest.cancel(oid, self.rest_mkt(o))[0]:
                         self.drop(oid)
-                except ApiError:
-                    pass
-        if ok:
-            self.lost_until = 0
+                except Busy:
+                    break
+                except ApiError as e:
+                    if "HTTP 429" in str(e):
+                        break
+        if not ok:
+            retry = self.resting or self.clock() < self.lost_until
+            self.cancel_failed_at = self.clock() if retry else 0.0
+            if retry:
+                self.sync_soon(CANCEL_AGAIN_S)
         self.save()
         return ok
 
@@ -1012,22 +1202,41 @@ class Runner:
         return dict(w, count=float(n), base=w["count"]) if n >= self.ph("min_contracts", 1) else None
 
     # ------------------------------------------------------------------ orders
+    def uncertain_orders_clear(self):
+        return True
+
+    def market_uncertain(self, w):
+        """Both legs stay blocked for at least UNSURE_S and two clean position checks."""
+        return w["ticker"] in self.unsure or w["hedge_slug"] in self.unsure
+
     def sync(self):
+        # Never wait on plan generation to take orders down, even if the source is broken.
+        tries = self.cancel_tries
+        if STOP_FILE.exists() and not self.killed:
+            self.kill(f"STOP file {STOP_FILE}")
+        if self.cancel_tries == tries:
+            if self.clock() < self.lost_until:
+                self.cancel_everything("an earlier order got no answer", force=True)
+            elif self.killed or self.cancel_failed_at:
+                self.cancel_everything(self.blocked() or "retry failed cancel-all", again=True)
+        if self.killed or self.clock() < self.lost_until:
+            self.note = self.blocked()
+            self.results()
+            return
         src = self.source()
         if src is None:
             return
         now = self.clock()
         want, why = self.desired(src, now)
         self.results()
-        if now < self.lost_until:
-            self.cancel_everything("an earlier order got no answer", force=True)
         stop = self.blocked()
         if STOP_FILE.exists() and not self.killed:
             self.kill(f"STOP file {STOP_FILE}")
             stop = self.blocked()
         if want is None or stop:
             self.note = why or stop
-            self.cancel_everything(self.note)
+            if self.cancel_tries == tries:  # once per sync: a second one that hangs would only hold up hedges
+                self.cancel_everything(self.note, again=True)
             return
         self.note = ""
         want = {key: s for key, s in ((key, self.sized(w)) for key, w in want.items()) if s}
@@ -1047,7 +1256,8 @@ class Runner:
                 self.cancel_one(oid, "no longer wanted" if w is None else "replace/expiry/start")
         have = {o["key"] for o in self.resting.values()}
         self.k_cash_read = False
-        new = {key: w for key, w in want.items() if key not in have and not self.too_close(w, now)}
+        new = {key: w for key, w in want.items() if key not in have and not self.too_close(w, now)
+               and not self.market_uncertain(w)}
         self.skips = {key: why for key, why in self.skips.items() if key in new}
         self.told = {key: why for key, why in self.told.items() if key in new}
         if not new:
@@ -1110,6 +1320,9 @@ class Runner:
             self.log_order("skip", self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"], 0, detail=detail)
         self.told[w["key"]] = why
 
+    def valid_edge(self, edge):
+        return self.ph("cancel_below_edge_cents", 0.0) - 1e-9 <= edge * 100 <= self.ph("max_plausible_edge_cents", 15) + 1e-9
+
     def place(self, w, now):
         # fresh check of the hedge: never post an order whose hedge already loses money
         try:
@@ -1117,8 +1330,10 @@ class Runner:
         except Exception as e:  # noqa: BLE001
             self.skip(w, f"hedge book: {e}")
             return
-        if not lv or self.hedge_edge(w, lv[0][0]) < self.ph("cancel_below_edge_cents", 0.0) / 100:
-            self.skip(w, f"hedge now {lv[0][0] if lv else 'empty'}: no edge")
+        edge = self.hedge_edge(w, lv[0][0]) if lv else None
+        if edge is None or not self.valid_edge(edge):
+            why = "implausible edge" if edge is not None and edge * 100 > self.ph("max_plausible_edge_cents", 15) else "no edge"
+            self.skip(w, f"hedge now {lv[0][0] if lv else 'empty'}: {why}")
             return
         if lv[0][0] > w["hedge_limit"] + 1e-9:
             self.skip(w, f"hedge now {lv[0][0]}, over its limit {w['hedge_limit']}")
@@ -1132,26 +1347,48 @@ class Runner:
             self.skip(w, short)
             return
         self.touched.add(self.rest_mkt(w))
-        if not self.save():  # every time: an order we couldn't note down (or a kill a full disk lost) must not go out
+        # A crash after dispatch but before the reply is also an unknown placement.
+        markets = (w["ticker"], w["hedge_slug"])
+        if self.rest.sent:
+            for market in markets:
+                self.unsure[market] = self.clock() + UNSURE_S
+        saved = self.save()
+        if self.rest.sent:
+            for market in markets:
+                self.unsure.pop(market, None)  # the durable guard remains until the outcome is saved
+        if not saved:
             return
         self.ours[w["ticker"]] = w["hedge_slug"]
         row = (self.rest_venue, self.rest_mkt(w), w["raw_side"], w["px"], w["count"])
-        try:
-            oid, remaining, err = self.call(self.rest_venue, self.rest.place, self.rest_body(w, now))
-        except Busy as e:  # turned away at the door: no order was made
-            self.log_order("place", *row, 0, detail=f"refused: {e}")
-            return
-        except ApiError as e:
-            # no answer: the order may be resting without us knowing its id. Cancel everything; reconcile() catches a fill
-            self.log_order("place", *row, 0, detail=f"hedge {self.hedge_mkt(w)} {w['hedge_raw']} no answer: {e}")
-            self.lost()
-            self.cancel_everything("an order got no answer", force=True)
-            raise
-        self.log_order("place", *row, oid and remaining > 0,
+        # A third API failure also triggers kill(). Coalesce its cancellation with the
+        # forced cancellation below, after the ambiguous placement is recorded on disk.
+        with self.hedges_first():
+            try:
+                oid, remaining, err = self.call(self.rest_venue, self.rest.place, self.rest_body(w, now))
+                if oid is not None and (not valid_id(oid) or oid in self.resting or oid in self.gone
+                                        or not math.isfinite(remaining) or not 0 <= remaining <= w["count"]):
+                    raise ApiError("invalid or reused placement id or remaining quantity")
+                if not oid and not err:
+                    raise ApiError("no order id and no refusal")
+            except Busy as e:  # turned away at the door: no order was made
+                self.log_order("place", *row, 0, detail=f"refused: {e}")
+                return
+            except Exception as e:  # noqa: BLE001
+                # no answer, or one that makes no sense: the order may be resting without us knowing its id. Cancel everything; reconcile() catches a fill
+                self.log_order("place", *row, 0, detail=f"hedge {self.hedge_mkt(w)} {w['hedge_raw']} no answer: {e}")
+                self.unsure[w["ticker"]] = self.unsure[w["hedge_slug"]] = self.clock() + UNSURE_S
+                for market in (w["ticker"], w["hedge_slug"]):
+                    self.uncertain_checks.pop(market, None)
+                self.lost()
+                self.cancel_everything("an order got no answer", force=True)
+                raise
+        self.log_order("place", *row, bool(oid),
                        oid or "", err or f"hedge {self.hedge_mkt(w)} {w['hedge_raw']} <= {w['hedge_limit']}")
-        if oid and remaining > 0:
+        if oid:
             w = dict(w, shard=self.shards.get(w["ticker"]), rest=self.rest_venue)
             self.resting[oid] = dict(w, placed=now, expires=now + ORDER_LIFE_S, filled=0.0)
+            if remaining <= 0:  # taken, but nothing rests: if it filled, that fill must be recognised
+                self.drop(oid)
             self.save()
 
     def rest_body(self, w, now):
@@ -1200,6 +1437,10 @@ class Runner:
 
     def cancel_one(self, oid, why):
         o = self.resting.get(oid)
+        if o is None:  # a cancel-all a moment ago took it down too
+            return
+        if self.killed and self.errors[self.rest_venue] >= 3:  # not answering: sync() repeats the cancel-all, not every caller
+            return
         try:
             ok, d = self.call(self.rest_venue, self.rest.cancel, oid, self.rest_mkt(o))
         except ApiError:
@@ -1232,7 +1473,7 @@ class Runner:
             # over its hedge limit a fill could not be hedged, however good the edge: cancel, and the next plan sets a new limit
             ok = lv and lv[0][0] <= o["hedge_limit"] + 1e-9
             o["edge"], o["edge_at"] = self.hedge_edge(o, lv[0][0]) if ok else -1.0, now
-            if not ok or o["edge"] < self.ph("cancel_below_edge_cents", 0.0) / 100:
+            if not ok or not self.valid_edge(o["edge"]):
                 self.cancel_one(oid, f"hedge moved to {lv[0][0] if lv else 'empty'}")
 
     # ------------------------------------------------------------------ fills and hedges
@@ -1250,9 +1491,15 @@ class Runner:
                 return
 
     def poll_fills(self):
+        with self.hedges_first():
+            try:
+                self.book_fills()
+            finally:  # whatever went wrong with the reading: fills already known are hedged
+                self.hedge_pending()
+
+    def book_fills(self):
         t = self.clock()
         fills = self.new_fills()
-        self.gone = {oid: o for oid, o in self.gone.items() if t - o["gone"] < GONE_KEEP_S}
         for f in fills:
             o = self.resting.get(f["order_id"]) or self.gone.get(f["order_id"])
             if f["fill_id"] in self.seen_fills or o is None:
@@ -1269,9 +1516,18 @@ class Runner:
             self.pending.append(dict(o=o, fill=f, left=f["qty"], got=0.0, spend=0.0, pfee=0.0, fill_px=f["px"],
                                      first=epoch(f["ts"]), seen=t))
             self.save()
-        self.hedge_pending()
+        # only now: after a long time without an answer, the fills just read can be of orders older than this
+        before = len(self.gone)
+        self.gone = {oid: o for oid, o in self.gone.items() if t - o["gone"] < GONE_KEEP_S or self.unresolved(o)}
+        if len(self.gone) != before:
+            self.save()
 
     def hedge_pending(self):
+        with self.hedges_first():
+            self.hedge_all()
+            self.cancel_noted()  # here already: an override goes on after this
+
+    def hedge_all(self):
         now = self.clock()
         for x in list(self.pending):
             o, f = x["o"], x["fill"]
@@ -1281,8 +1537,9 @@ class Runner:
             if x["left"] >= MIN_PMUS_QTY:
                 try:
                     got, avg, pfee, detail = self.buy_hedge(x)
-                except ApiError:
-                    got, avg, pfee, detail = 0.0, None, 0.0, "API error"
+                except Exception as e:  # noqa: BLE001  (the other fills must still be hedged)
+                    got, avg, pfee, detail = 0.0, None, 0.0, "API error" if isinstance(e, ApiError) else f"error {e!r}"
+                    self.cancel_noted()  # hedging doesn't work right now: don't let orders fill meanwhile
                 self.log_order("hedge_ioc", self.hedge_venue, self.hedge_mkt(o), o["hedge_raw"], o["hedge_limit"],
                                round(x["left"], 2), got > 0, detail=f"filled {got:g} @ {avg} {detail}")
                 if got and avg is not None and avg > o["hedge_limit"] + 0.005:
@@ -1321,7 +1578,7 @@ class Runner:
         if self.pending or self._had_pending:  # save while anything is unhedged, and once more when it clears
             self.save()
         self._had_pending = bool(self.pending)
-        if self.blocked() and not self.killed and self.resting:
+        if self.blocked() and not self.killed and self.resting and self.clock() - self.cancel_failed_at >= CANCEL_AGAIN_S:
             self.cancel_everything(self.blocked())
 
     def finish(self, x, now, status):
@@ -1336,8 +1593,13 @@ class Runner:
     # ------------------------------------------------------------------ reconciliation (live only)
     def reconcile(self):
         self.check_games()  # first: it must not depend on the reads below
-        kp, pp = self.read_positions()
+        try:
+            kp, pp = self.read_positions()
+        except Exception:
+            self.uncertain_checks.clear()
+            raise
         if kp is None or pp is None:
+            self.uncertain_checks.clear()
             return
         bad = []
         books = {("kalshi" if live_results.on_kalshi(m) else "polymarket_us", m): 0.0 for m in self.touched} | self.book
@@ -1347,10 +1609,25 @@ class Runner:
             if theirs == 0.0 and abs(mine) > 0:
                 continue  # settled and paid out (or not yet visible); settlement removes it on both sides
             if abs(theirs - mine) > 0.011:
-                bad.append(f"{venue} {mkt}: venue {theirs:g} vs ours {mine:g}")
+                bad.append((f"{venue} {mkt}:", f"venue {theirs:g} vs ours {mine:g}"))
+        if self.unsure:
+            if bad or self.clock() < self.lost_until or not self.uncertain_orders_clear():
+                self.uncertain_checks.clear()
+            else:
+                for market, until in list(self.unsure.items()):
+                    checks = self.uncertain_checks.get(market, 0) + 1
+                    self.uncertain_checks[market] = checks
+                    if checks >= 2 and self.clock() >= until:
+                        del self.unsure[market], self.uncertain_checks[market]
+                self.save()
         self.mismatch = self.mismatch + 1 if bad else 0
         if self.mismatch >= 2:  # twice in a row, so a fill that is still being processed doesn't trip it
-            self.kill("positions differ from our books: " + "; ".join(bad[:3]))
+            if not self.killed:
+                self.kill("positions differ from our books: " + "; ".join(" ".join(b) for b in bad[:3]))
+            else:  # already stopped: add what isn't in the reason yet, each market once
+                new = [b for b in bad if b[0] not in self.killed["reason"]]
+                if new:
+                    self.also("positions differ from our books: " + "; ".join(" ".join(b) for b in new[:3]))
 
     # ------------------------------------------------------------------ loop
     def guarded(self, fn):
@@ -1476,10 +1753,14 @@ def main():
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--check", action="store_true", help="build the bot as it would start, say what it is, send nothing")
     ap.add_argument("--reset", action="store_true", help="clear a kill (a person's decision)")
+    ap.add_argument("--accept-positions", action="store_true", help="with --reset: drop the bot's own position record, after a person "
+                    "has checked or fixed the positions on both exchanges")
     ap.add_argument("--verify-pmus", metavar="SLUG")
     ap.add_argument("--kalshi-demo-smoke", action="store_true")
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
+    if a.accept_positions and not a.reset:
+        ap.error("--accept-positions only goes with --reset")
     load_env_files(demo=a.kalshi_demo or a.kalshi_demo_smoke)
     if a.verify_pmus:
         return verify_pmus(a.verify_pmus)
@@ -1490,12 +1771,42 @@ def main():
         try:
             old = json.loads(state.read_text())
         except (OSError, ValueError) as e:  # none, or damaged: a reset must still work
+            if a.accept_positions:
+                ap.error("cannot accept positions without a readable state file")
             old = {}
+            if state.exists():
+                backup = state.with_name("live_state.damaged.json")
+                if backup.exists():
+                    backup = state.with_name(f"live_state.damaged.{time.time_ns()}.json")
+                os.replace(state, backup)
             print(f"WARNING: live_state.json can't be read ({e}). The bot will take its results from live_fills.csv alone: "
                   "check that every fill on Kalshi and Polymarket US is in it before you restart")
-        # kept: the fills (a reset must not lose a loss), and postponed games that already stopped the bot
+        snapshot = old.get("live_recovery") if old.get("live_recovery") is not None else old
+        unresolved = [oid for oid, o in snapshot.get("orders", {}).items()
+                      if not o.get("final") and (o.get("waiting") or o.get("filled", 0) < o.get("count", float("inf")))]
+        pending = snapshot.get("pending", [])
+        if a.accept_positions and (unresolved or pending or snapshot.get("unsure") or snapshot.get("lost_until", 0) > time.time()):
+            ap.error("cannot accept positions with unresolved orders or pending hedges. State unchanged. "
+                     "Do not restart after a manual hedge until all outstanding fills are reconciled.")
+        if unresolved:
+            print(f"WARNING: {len(unresolved)} unresolved order(s). Restart can automatically hedge unread fills. "
+                  "If you already hedged by hand, do not restart until the orders have been reconciled.")
+        for x in pending:
+            print(f"WARNING: reset ends hedge retries for {x['o']['ticker']}, {x['left']:g} contract(s) outstanding.")
+        # kept: the fills (a reset must not lose a loss), postponed games that already stopped the bot, and what a fill nobody has
+        # seen yet is recognised by: orders whose last state isn't known, the fills already counted, and our own position record
         old = drop_first_tries(old, time.time())
+        if old.get("live_recovery") is not None:
+            # A reset after simulation must apply to the saved live positions too.
+            old = drop_first_tries(restore_live(old), time.time())
         keep = {k: old[k] for k in ("off_killed", "fills", "unlogged") if old.get(k)}
+        track = {k: old[k] for k in ("orders", "seen_fills", "lost_until", "unsure", "book", "touched") if old.get(k)
+                 and not (a.accept_positions and k in ("book", "touched"))}
+        if track or (keep.get("off_killed") and old.get("mode")):
+            keep.update(track, mode=old.get("mode"))
+        if track.get("book") or track.get("touched"):
+            print("The bot will continue comparing both exchanges with its position record. Only use --reset --accept-positions "
+                  "after all orders are resolved and both venues reconciled by hand.")
         if keep:  # replaced in one step: if the write fails, the old state (and its kill) is still there
             write_whole(state, json.dumps(keep) + "\n")
         else:
@@ -1513,6 +1824,7 @@ def main():
         import live_reverse
         k, p = live_reverse.KalshiHedge(), live_reverse.PmusRest()
         live_games.before = lambda url: p.pace() if url.startswith(live_games.PMUS) else None
+        live_games.refused = p.refused
         r = live_reverse.ReverseRunner(a.data_dir, k, p, mode, rules, source=live_reverse.git_source)
     else:
         r = Runner(a.data_dir, k, p, mode, rules)

@@ -151,15 +151,32 @@ class Orders(Base):
         self.r.sync()
         self.assertEqual([b["price"]["value"] for b in self.p.bodies], ["0.4000", "0.4200"])
 
-    def test_kept_while_it_still_pays(self):
+    def test_withdrawn_or_implausible_plan_cancels_despite_recent_edge(self):
         self.r.sync()
+        self.r.reprice()
+        self.plans = [plan(hp=0.25)]
+        self.assertEqual(self.r.desired(self.r.source(), self.t[0])[0], {})
         self.plans = []
-        self.r.reprice()
         self.r.sync()
-        self.assertEqual(len(self.r.resting), 1)
-        self.book = [(0.575, 500.0)]
-        self.r.reprice()
+        self.assertEqual(self.r.resting, {})
+
+    def test_keeps_valid_bid_when_another_cent_would_not_pay(self):
+        self.plans = [plan(n=8)]
         self.r.sync()
+        self.r.reprice()
+        self.plans = [plan(px=0.41, hp=0.565)]
+        self.r.sync()
+        self.assertEqual((len(self.r.resting), len(self.p.bodies)), (1, 1))
+
+    def test_fresh_book_rejects_implausible_edge_before_placement(self):
+        self.book = [(0.25, 500.0)]
+        self.r.sync()
+        self.assertEqual(self.p.bodies, [])
+
+    def test_reprice_rejects_implausible_edge(self):
+        self.r.sync()
+        self.book = [(0.25, 500.0)]
+        self.r.reprice()
         self.assertEqual(self.r.resting, {})
 
     def test_hedge_cash_on_the_right_exchange(self):
@@ -216,6 +233,38 @@ class Orders(Base):
         self.r.poll_fills()
         self.r.sync()
         self.assertEqual(len(self.p.bodies), 2)
+
+    def test_lost_order_blocks_same_resting_market_with_new_hedge_after_restart(self):
+        self.p.fail = True
+        self.r.guarded(self.r.sync)
+        self.p.fail = False
+        self.r = self.make()
+        self.plans = [plan(1, rest_id=plan()["rest_id"])]
+        self.t[0] += 20
+        self.r.sync()
+        self.assertFalse(self.p.bodies)
+        self.r.reconcile()
+        self.t[0] += lr.UNSURE_S - 20
+        self.r.reconcile()
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 1)
+
+    def test_late_order_after_cancel_all_stops_before_retry(self):
+        real = self.p.place
+        self.p.place = mock.Mock(side_effect=lr.ApiError("timeout"))
+        self.r.guarded(self.r.sync)
+        real(self.p.place.call_args.args[0])
+        self.p.place = real
+        self.r.poll_fills()
+        self.assertIn("untracked", self.r.killed["reason"])
+        self.assertEqual(self.p.open_orders(), {})
+        self.t[0] += 210
+        self.r.sync()
+        self.assertEqual(len(self.p.bodies), 1)
+
+    def test_previous_run_plan_is_not_current(self):
+        self.assertEqual(rv.select(rules(), dict(ts_utc=lr.now_iso(T0 + 300), status="ok"),
+                                   [plan()], T0 + 300)[0], {})
 
     def test_no_answer_cancels_all(self):
         self.p.fail = True
@@ -327,6 +376,26 @@ class HedgeCash(Base):
         self.r.poll_fills()
         self.assertEqual((order[0], len(self.k.hedges)), ("p1", 1))
 
+    def test_unseen_fill_survives_long_hold_reset_and_second_restart(self):
+        self.r.sync()
+        self.p.fill("p1", 9)
+        self.refuse()
+        self.r.poll_fills()
+        for delay in (8, 61, lr.GONE_KEEP_S + 1):
+            self.t[0] += delay
+            self.r.poll_fills()
+        self.assertIn("p1", self.r.gone)
+        self.assertIsNotNone(self.r.killed)
+        self.r.save()
+        with mock.patch.object(sys, "argv", ["x", "--reset", "--data-dir", self.tmp.name]), mock.patch.object(lr, "load_env_files"):
+            lr.main()
+        self.refuse(False)
+        for _ in range(2):
+            self.r = self.make()
+            self.r.poll_fills()
+            self.r.save()
+        self.assertEqual([h[3] for h in self.k.hedges], [9])
+
     def test_a_long_sync_is_not_blindness(self):
         self.r.sync()
         self.r.poll_fills()
@@ -394,7 +463,7 @@ class HedgeCash(Base):
         self.p.cancel_all = real
         self.t[0] += 3
         self.r.poll_fills()
-        self.assertEqual(self.p.open_orders.__name__ and [o["state"] for o in self.p.o.values()], ["ORDER_STATE_CANCELED"])
+        self.assertEqual([o["state"] for o in self.p.o.values()], ["ORDER_STATE_CANCELED"])
 
     def test_other_errors_still_kill(self):
         self.r.sync()
@@ -409,7 +478,7 @@ class HedgeCash(Base):
         self.assertEqual((self.p.bodies, self.rows("live_orders.csv")), ([], []))
 
     def busy_venue(self, n=30):
-        """n orders resting; Polymarket US answers 5 single-order reads per pass and refuses the rest."""
+        """n orders resting; Polymarket US answers 3 single-order reads per pass and refuses the rest."""
         self.r.rules["portfolio"]["max_open_hedges"] = 1000
         self.plans = [plan(i) for i in range(n)]
         self.r.sync()
@@ -422,6 +491,83 @@ class HedgeCash(Base):
                 raise lr.ApiError("polymarket_us order: HTTP 429 error code: 1015")
             return real(oid)
         self.p.order = order
+
+    def test_multiple_ended_fills_are_hedged_between_reads(self):
+        self.busy_venue(3)
+        for oid in self.p.o:
+            self.p.fill(oid, 9)
+        for n in range(1, 4):
+            self.r.bell.clear()
+            self.reads.clear()
+            self.r.poll_fills()
+            self.assertEqual(len(self.k.hedges), n)
+            if n < 3:
+                self.assertTrue(self.r.bell.is_set())
+
+    def test_hedge_precedes_slow_reads(self):
+        self.busy_venue(6)
+        for oid in list(self.r.resting)[1:]:
+            self.r.cancel_one(oid, "test")
+        self.p.fill("p1", 5)
+        self.p.order = mock.Mock(side_effect=lr.ApiError("timeout"))
+        self.r.poll_fills()
+        self.assertEqual(len(self.k.hedges), 1)
+        self.p.order.assert_not_called()
+        self.r.poll_fills()
+        self.assertEqual(self.p.order.call_count, 1)
+
+    def test_recancels_follow_hedging_and_are_bounded(self):
+        self.busy_venue(12)
+        for oid in list(self.r.resting)[1:]:
+            self.r.drop(oid)
+        self.t[0] += 11
+        self.p.fill("p1", 5)
+        def slow(*args):
+            self.assertEqual(len(self.k.hedges), 1)
+            self.t[0] += 3
+            return False, {}
+        self.p.cancel = mock.Mock(side_effect=slow)
+        self.r.poll_fills()
+        self.assertEqual(self.p.cancel.call_count, 1)
+
+    def test_cancelled_order_refusals_do_not_hide_live_fills(self):
+        self.busy_venue(2)
+        self.r.cancel_one("p1", "test")
+        self.p.order = mock.Mock(side_effect=lr.Busy("HTTP 429"))
+        self.r.poll_fills()
+        self.p.fill("p2", 5)
+        self.t[0] += 8
+        self.r.poll_fills()
+        self.assertEqual(len(self.k.hedges), 1)
+        self.assertIsNone(self.r.blind_since)
+
+    def test_persistent_order_error_counted_once_per_pass(self):
+        self.r.sync()
+        self.r.cancel_one("p1", "test")
+        self.t[0] += 31
+        self.r.unread = ["p1"]
+        self.p.order = mock.Mock(side_effect=lr.ApiError("HTTP 500"))
+        for _ in range(3):
+            self.r.poll_fills()
+        self.assertEqual(self.p.order.call_count, 3)
+        self.assertIn("3 API errors", self.r.killed["reason"])
+
+    def test_newer_open_quantity_wins(self):
+        self.r.sync()
+        self.r.unread = ["p1"]
+        self.r.resting["p1"]["left_by_itself"] = True
+        self.p.fill("p1", 5)
+        self.p.order = mock.Mock(return_value=dict(self.p.o["p1"], cumQuantity=0.4))
+        self.assertEqual(self.r.new_fills()[0]["qty"], 5)
+
+    def test_watch_does_not_extend_blindness(self):
+        self.r.sync()
+        def delayed():
+            self.r.mark_blind(T0)
+            raise lr.Busy("HTTP 429")
+        self.p.open_orders = delayed
+        rv.OrderWatch(self.r).look()
+        self.assertEqual(self.r.blind_since, T0)
 
     def test_many_orders_ending_at_once_is_not_a_kill(self):
         self.busy_venue()
@@ -505,7 +651,8 @@ class Fills(Base):
         self.assertAlmostEqual(x["locked"], 9 * 0.04 - 0.02)
         self.assertEqual(self.r.book, {("polymarket_us", row["ticker"]): 9.0, ("kalshi", row["hedge_market"]): -9.0})
         self.assertEqual(self.r.held(strict=False), {row["hedge_market"]: row["ticker"]})
-        t, = live_export.fill_table([row])
+        with mock.patch.object(live_export.de, "game_names", return_value=("AA vs BB", "AA|BB")):
+            t, = live_export.fill_table([row])
         self.assertEqual((t["side"], t["status"]), ("yes", "Hedged"))
         self.r.poll_fills()
         self.assertEqual(len(self.k.hedges), 1)
@@ -702,6 +849,51 @@ class TooManyRequests(unittest.TestCase):
         self.answer = None
         self.assertEqual(self.p.open_orders(), {})
         self.assertEqual((self.p.busy(), rv.PmusRest._refused), (False, 0))
+
+    def test_refusal_while_queued_blocks_dispatch(self):
+        self.p.open_orders()
+        rv.time.sleep = lambda delay: self.p.refused()
+        self.assertRaises(lr.Busy, self.p.open_orders)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_old_success_does_not_reset_new_refusal(self):
+        self.p.ask(self.p.refused)
+        self.assertEqual(rv.PmusRest._refused, 1)
+
+    def test_positions_paces_every_page(self):
+        times = []
+        def page(*a, **kw):
+            times.append(self.now[0])
+            return 200, dict(positions={}, nextCursor=str(len(times)), eof=len(times) == 3)
+        with mock.patch.object(rv, "signed", page):
+            self.assertEqual(self.p.positions(), {})
+        self.assertEqual(len(times), 3)
+        self.assertGreaterEqual(times[-1] - times[0], 2 * rv.PACE_S - 1e-9)
+
+    def test_game_request_shares_hold(self):
+        import urllib.error
+        games = rv.live_games
+        url = games.PMUS + "/test"
+        err = urllib.error.HTTPError(url, 429, "busy", {}, None)
+        with mock.patch.object(games, "before", lambda url: self.p.pace()), mock.patch.object(games, "refused", self.p.refused), \
+                mock.patch.object(games.urllib.request, "urlopen", side_effect=err) as send:
+            self.assertRaises(urllib.error.HTTPError, games.get, url)
+            self.assertRaises(lr.Busy, games.get, url)
+            self.assertEqual(send.call_count, 1)
+            self.assertRaises(lr.Busy, self.p.open_orders)
+
+    def test_settlement_respects_shared_hold(self):
+        import urllib.error
+        with mock.patch.object(lr, "public_get", side_effect=urllib.error.HTTPError("x", 429, "busy", {}, None)) as get:
+            self.assertIsNone(rv.pmus_settlement("m", self.p))
+            self.assertTrue(self.p.busy())
+            self.assertIsNone(rv.pmus_settlement("m", self.p))
+            self.assertEqual(get.call_count, 1)
+
+    def test_cancel_all_refusal_starts_hold(self):
+        self.answer = "HTTP 429"
+        self.assertRaises(lr.Busy, self.p.cancel_all)
+        self.assertTrue(self.p.busy())
 
     def test_other_errors_pass_through(self):
         self.answer = "polymarket_us POST /v1/orders: timed out"

@@ -19,6 +19,7 @@ import re
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -101,6 +102,10 @@ def combine(a, b):
     return "pre", ""
 
 
+def refused():
+    """The reverse runner installs its rate-limit handler here."""
+
+
 def before(url):
     """Called before every request. live_runner makes it wait its turn when the bot rests orders on Polymarket US."""
 
@@ -110,7 +115,13 @@ def get(url, timeout=8):
     before(url)
     req = urllib.request.Request(url, headers={"User-Agent": "jontay-live-runner", "Accept": "application/json",
                                                "Accept-Encoding": "gzip"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    try:
+        response = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        if e.code == 429 and url.startswith(PMUS):
+            refused()
+        raise
+    with response as r:
         raw = r.read()
         return json.loads(gzip.decompress(raw) if r.headers.get("Content-Encoding") == "gzip" else raw)
 

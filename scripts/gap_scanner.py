@@ -64,9 +64,8 @@ def _ts(s):
 def _get(url, params=None):
     if params:
         url += "?" + urllib.parse.urlencode(params)
-    if "polymarket.us" in url and pmus_pace.holding():
+    if not pmus_pace.pace(url, skip_if_holding=True):
         return None
-    pmus_pace.pace(url)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=15) as r:
             return json.load(r)
@@ -165,13 +164,17 @@ class GapScanner:
                 if e is None:
                     da = depth(r["a_venue"], r["a_id"], True, r["a_flipped"], pa)
                     db = depth(r["b_venue"], r["b_id"], False, r["b_flipped"], pb)
-                    c = max(0, math.floor(min(da or 0, db or 0, max_c, cap_leg / pa, cap_leg / pb)))
+                    if da is None or db is None:
+                        continue  # unread depth (error or 429 hold): don't record a fake zero gap
+                    c = max(0, math.floor(min(da, db, max_c, cap_leg / pa, cap_leg / pb)))
                     self.open[k] = dict(r, open_t=t, last_t=t, cycles=1, a_price_open=pa, b_price_open=pb,
                                         net_open=round(net, 4), net_best=round(net, 4), depth_a=da, depth_b=db,
                                         contracts=c, plausible=int(net <= plausible))
                 else:
                     e.update(last_t=t, cycles=e["cycles"] + 1, net_best=round(max(e["net_best"], net), 4))
             elif k in self.open:
+                if net is None and pmus_pace.holding():
+                    continue  # refused halfway through depth reads: don't close an open gap on missing quote
                 self.close(k, t, "closed" if net is not None else "quote missing")
         self.cycle_s = (self.cycle_s + [time.time() - t0])[-200:]
 

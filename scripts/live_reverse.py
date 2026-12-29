@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import uuid
+import urllib.error
 
 import live_games
 import live_runner as lr
@@ -51,7 +52,7 @@ def edge_of(px, hedge_px, coef, n):
     return 1 - px - hedge_px - fee("kalshi", coef, hedge_px, n) / n
 
 
-def select(rules, run, plans, now, taken=()):
+def select(rules, run, plans, now, taken=(), existing=None):
     """{key: spec} of the orders to have resting, or (None, reason) to cancel everything. taken: markets we already hold."""
     if not run:
         return None, "no trader run found"
@@ -62,7 +63,7 @@ def select(rules, run, plans, now, taken=()):
     ph, pf, al = rules["per_hedge"], rules["portfolio"], rules["allowed"]
     out, taken = {}, set(taken)
     for p in sorted(plans, key=lambda p: (p.get("event_time") or "9", -float(p["edge_at_plan"]))):
-        if now - lr.epoch(p["placed_ts"]) > lr.STALE_RUN_S or not p.get("event_time") \
+        if p["placed_ts"] != run["ts_utc"] or now - lr.epoch(p["placed_ts"]) > lr.STALE_RUN_S or not p.get("event_time") \
                 or p["rest_id"] in taken or p["hedge_id"] in taken:  # one order per market
             continue
         hours = (lr.epoch(p["event_time"]) - now) / 3600
@@ -77,11 +78,19 @@ def select(rules, run, plans, now, taken=()):
         n = math.floor(min(float(p["contracts"]), ph["max_contracts"], cap / px, cap / hp) + 1e-9)
         if n < ph["min_contracts"]:
             continue
+        key = f"R|{p['rest_id']}|{p['rest_raw_side']}|{p['hedge_id']}"
         edge = edge_of(px, hp, coef, n) * 100
-        if not ph["min_net_edge_maker_cents"] - 1e-9 <= edge <= ph.get("max_plausible_edge_cents", 15):
+        # Keep our own best bid only if a current, otherwise eligible plan confirms it.
+        old = (existing or {}).get(key)
+        if (edge < ph["min_net_edge_maker_cents"] - 1e-9 and old
+                and abs(old["px"] - float(p["rest_bid"])) < 1e-9 and abs(px - old["px"] - 0.01) < 1e-9
+                and now - old.get("edge_at", 0) < 60
+                and ph["min_net_edge_maker_cents"] - 1e-9 <= old.get("edge", -1) * 100 <= ph.get("max_plausible_edge_cents", 15) + 1e-9):
+            px = old["px"]
+            edge = edge_of(px, hp, coef, n) * 100
+        if not ph["min_net_edge_maker_cents"] - 1e-9 <= edge <= ph.get("max_plausible_edge_cents", 15) + 1e-9:
             continue
         limit = math.floor(min(0.99, hp + ph["max_hedge_slippage_cents"] / 100) * 100 + 1e-6) / 100
-        key = f"R|{p['rest_id']}|{p['rest_raw_side']}|{p['hedge_id']}"
         out[key] = dict(key=key, ticker=p["hedge_id"], hedge_slug=p["rest_id"], raw_side=p["rest_raw_side"], px=px, count=float(n),
                         hedge_raw=p["hedge_raw_side"], hedge_limit=limit, hedge_plan=hp, fee_coef=coef, event_time=p["event_time"],
                         sport=p["sport"], best_bid=float(p["rest_bid"]))
@@ -99,55 +108,94 @@ class PmusRest(lr.PmusLive):
     cancel_all() waits (Busy). (Hedges go to Kalshi: never held up.)"""
     _lock, _last, _hold, _refused = threading.Lock(), 0.0, 0.0, 0
 
+    _generation = 0
+
     @classmethod
     def pace(cls):
-        with cls._lock:
-            time.sleep(max(0.0, cls._last + PACE_S - time.monotonic()))
-            cls._last = time.monotonic()
+        while True:
+            with cls._lock:
+                now = time.monotonic()
+                if now < cls._hold:
+                    raise Busy("polymarket_us: waiting after HTTP 429")
+                delay = cls._last + PACE_S - now
+                if delay <= 0:
+                    cls._last = now
+                    return cls._generation
+            time.sleep(delay)  # another worker may receive a 429 while we wait
 
-    @staticmethod
-    def busy():
-        return time.monotonic() < PmusRest._hold
+    @classmethod
+    def busy(cls):
+        with cls._lock:
+            return time.monotonic() < cls._hold
+
+    @classmethod
+    def refused(cls):
+        with cls._lock:
+            now = time.monotonic()
+            if now < cls._hold:
+                return
+            wait = HOLDS_S[min(cls._refused, len(HOLDS_S) - 1)]
+            cls._hold = now + wait
+            cls._refused += 1
+            cls._generation += 1
+        print(f"{now_iso()} Polymarket US: too many requests, waiting {wait} s", file=sys.stderr)
 
     def ask(self, fn, *a, **kw):
-        """One request (or one paged read), in its turn. Raises Busy if Polymarket US refuses it, or did a moment ago."""
-        if self.busy():
-            raise Busy("polymarket_us: waiting after HTTP 429")
-        self.pace()
+        generation = self.pace()
         try:
             out = fn(*a, **kw)
         except ApiError as e:
             if "HTTP 429" not in str(e):
                 raise
-            if not self.busy():  # not twice for two requests that were under way together
-                wait = HOLDS_S[min(PmusRest._refused, len(HOLDS_S) - 1)]
-                PmusRest._hold, PmusRest._refused = time.monotonic() + wait, PmusRest._refused + 1
-                print(f"{now_iso()} Polymarket US: too many requests, waiting {wait} s: {str(e).strip()}", file=sys.stderr)
+            self.refused()
             raise Busy(str(e)) from e
-        PmusRest._refused = 0
+        with self._lock:
+            if generation == self._generation:
+                PmusRest._refused = 0
         return out
+
+    def cancel_all(self):
+        # Emergency cancellation bypasses the hold, but a refusal still affects other requests.
+        try:
+            return super().cancel_all()
+        except ApiError as e:
+            if "HTTP 429" not in str(e):
+                raise
+            self.refused()
+            raise Busy(str(e)) from e
 
     def buying_power(self):
         return self.ask(super().buying_power)
 
     def positions(self):
-        return self.ask(super().positions)
+        return super().positions(request=lambda *a, **kw: self.ask(signed, *a, **kw))
 
     def place(self, body):
         st, d = self.ask(signed, "polymarket_us", "POST", venues.PMUS_API, venues.PMUS_ORDER_PATH, body=body)
-        if st not in (200, 201) or not d.get("id"):
+        lr.check_placement_status(st)
+        if st in (200, 201) and not lr.valid_id(d.get("id")):
+            raise ApiError("Polymarket US accepted order without an id")
+        if st not in (200, 201):
             return None, 0.0, d.get("error", str(d))
         return d["id"], float(body["quantity"]), ""  # refused later (e.g. it would trade at once)? new_fills() reads its state
 
     def cancel(self, order_id, slug):
-        st, d = self.ask(signed, "polymarket_us", "POST", venues.PMUS_API, f"/v1/order/{order_id}/cancel", body={"marketSlug": slug})
+        st, d = self.ask(signed, "polymarket_us", "POST", venues.PMUS_API, f"/v1/order/{order_id}/cancel", body={"marketSlug": slug}, timeout=3)
         return st in (200, 201, 202, 204, 400, 404, 409), d  # refused = it ended by itself; either way its state is read until final
 
     def open_orders(self):
         st, d = self.ask(signed, "polymarket_us", "GET", venues.PMUS_API, "/v1/orders/open", timeout=4)
         if st != 200 or "error" in d:
             raise ApiError(f"polymarket_us open orders: HTTP {st} {str(d)[:200]}")
-        return {o["id"]: o for o in d.get("orders") or []}
+        rows = d.get("orders")
+        if not isinstance(rows, list) or any(not isinstance(o, dict) or not isinstance(o.get("id"), str)
+                                             or not o["id"] for o in rows):
+            raise ApiError("polymarket_us: invalid open orders list")
+        orders = {o["id"]: o for o in rows}
+        if len(orders) != len(rows):
+            raise ApiError("polymarket_us: duplicate open order id")
+        # Validate each quantity when booking. One bad row must not hide other fills.
+        return orders
 
     def order(self, order_id):
         """One order, or None if Polymarket US doesn't know it (yet)."""
@@ -156,7 +204,40 @@ class PmusRest(lr.PmusLive):
             return None
         if st != 200:
             raise ApiError(f"polymarket_us order {order_id}: HTTP {st} {str(d)[:200]}")
-        return d.get("order") or d
+        order = validate_order(d.get("order", d))
+        if order.get("id", order_id) != order_id:
+            raise ApiError("polymarket_us: wrong order id")
+        return order
+
+
+class AcceptedUnknown(ApiError):
+    """An accepted hedge cannot safely be sent again, even if it is absent from the latest order list."""
+
+
+def quantity(d, key):
+    value = d.get(key)
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise ApiError(f"missing or invalid {key}") from e
+    if isinstance(value, bool) or not math.isfinite(number) or number < 0:
+        raise ApiError(f"invalid {key}")
+    return number
+
+
+def validate_order(d, o=None):
+    """The venue's cumulative fill may not erase a known fill or a sub-contract remainder."""
+    if not isinstance(d, dict) or not isinstance(d.get("state"), str) or not d["state"].startswith("ORDER_STATE_"):
+        raise ApiError("polymarket_us: missing or invalid order state")
+    cum = quantity(d, "cumQuantity")
+    if d["state"] in ("ORDER_STATE_FILLED", "ORDER_STATE_PARTIALLY_FILLED") and cum == 0:
+        raise ApiError("polymarket_us: filled order has zero quantity")
+    if o is not None:
+        if cum + 1e-9 < o["filled"] + o.get("waiting", 0) or cum > o["count"] + 1e-9:
+            raise ApiError("polymarket_us: inconsistent cumulative quantity")
+        if d["state"] == "ORDER_STATE_FILLED" and cum < o["count"] - 1e-9:
+            raise ApiError("polymarket_us: filled order has incomplete quantity")
+    return d
 
 
 class KalshiHedge(lr.KalshiLive):
@@ -167,12 +248,24 @@ class KalshiHedge(lr.KalshiLive):
         body = venues.kalshi_order(ticker, raw_side, limit_px, qty)["body"]
         body["client_order_id"] = client_id
         st, d = signed("kalshi", "POST", self.base, lr.KPATH + "/portfolio/events/orders", body=body)
+        if 200 <= st < 300 and st not in (200, 201):
+            raise AcceptedUnknown(f"kalshi: unexpected acceptance HTTP {st}")
+        if st == 409:
+            raise AcceptedUnknown("kalshi: client order id conflict")
         if st not in (200, 201):
             return 0.0, None, 0.0, f"refused: {d.get('error', d)}"
-        got = float(d.get("fill_count") or 0)
+        try:
+            got = quantity(d, "fill_count")
+            if not lr.valid_id(d.get("order_id")) or got > qty + 1e-9 or ("remaining_count" in d and quantity(d, "remaining_count") > 0):
+                raise ApiError("inconsistent IOC reply")
+        except ApiError as e:
+            raise AcceptedUnknown(f"kalshi hedge: {e}") from e
         if not got:
             return 0.0, None, 0.0, f"id={d.get('order_id')}"
-        paid = float(d["average_fee_paid"]) * got if d.get("average_fee_paid") else None  # None: the runner works it out
+        try:
+            paid = quantity(d, "average_fee_paid") * got if d.get("average_fee_paid") is not None else None
+        except ApiError:
+            paid = None  # use the configured fee formula, never retry a known fill over a bad fee
         return got, self.price(d.get("order_id"), raw_side, got, limit_px), paid, f"id={d.get('order_id')}"
 
     def price(self, order_id, raw_side, got, limit_px):
@@ -192,13 +285,25 @@ class KalshiHedge(lr.KalshiLive):
     def find(self, ticker, raw_side, client_id, limit_px):
         """What became of an order whose reply was lost: like buy_ioc, or None if Kalshi has no such order."""
         st, d = signed("kalshi", "GET", self.base, lr.KPATH + "/portfolio/orders", {"ticker": ticker, "limit": 50}, timeout=4)
-        if st != 200 or "orders" not in d:
+        if st != 200 or not isinstance(d.get("orders"), list) or any(not isinstance(row, dict) for row in d["orders"]):
             raise ApiError(f"kalshi orders: HTTP {st} {str(d)[:200]}")
         o = next((x for x in d["orders"] if x.get("client_order_id") == client_id), None)
         if o is None:
+            if d.get("cursor"):
+                raise ApiError("kalshi: incomplete order history")
             return None
-        got = float(o.get("fill_count_fp") or 0)
-        paid = float(o.get("taker_fees_dollars") or 0)
+        try:
+            got = quantity(o, "fill_count_fp")
+            if not lr.valid_id(o.get("order_id")) or o.get("status") not in ("executed", "canceled"):
+                raise ApiError("hedge outcome not final")
+            if o["status"] == "executed" and not got:
+                raise ApiError("executed hedge reports no fills")
+        except ApiError as e:
+            raise AcceptedUnknown(f"kalshi hedge lookup: {e}") from e
+        try:
+            paid = quantity(o, "taker_fees_dollars") if o.get("taker_fees_dollars") is not None else None
+        except ApiError:
+            paid = None
         return got, (self.price(o["order_id"], raw_side, got, limit_px) if got else None), paid, f"id={o['order_id']}"
 
 
@@ -221,7 +326,7 @@ class OrderWatch(threading.Thread):
         try:
             open_ = self.r.p.open_orders()
         except Busy:
-            self.r.blind_since = self.r.clock()
+            self.r.mark_blind(self.r.clock())
             return
         ring = False
         for oid, o in mine.items():
@@ -252,6 +357,18 @@ class ReverseRunner(Runner):
     REPRICE_N = 15
     TEND_WAITS = (0,)  # the order's own state is read, which doesn't trail
     blind_since, blind_try = None, 0.0  # first refused read since the last complete look at our orders; when blind() last cancelled
+    _blind_lock = threading.Lock()
+
+    def mark_blind(self, t):
+        with self._blind_lock:
+            if self.blind_since is None:
+                self.blind_since = t
+            return self.blind_since
+
+    def clear_blind(self):
+        with self._blind_lock:
+            self.blind_since = None
+
     unread = ()  # orders that left the open list, and whose own read was refused
 
     @property
@@ -272,7 +389,8 @@ class ReverseRunner(Runner):
             held = {}
         # a market with an order still up stays in the plan even when part of it has filled, or the rest would be cancelled
         up = {m for o in self.resting.values() for m in (o["ticker"], o["hedge_slug"])}
-        want, why = select(self.rules, *src, now, taken={*held, *held.values()} - up)
+        want, why = select(self.rules, *src, now, taken={*held, *held.values()} - up,
+                           existing={o["key"]: o for o in self.resting.values()})
         if want is None:
             return want, why
         for o in self.resting.values():
@@ -280,12 +398,10 @@ class ReverseRunner(Runner):
             if w and abs(w["best_bid"] - o["px"]) < 1e-9:
                 # the best bid is our own order: the collector would have us outbid ourselves by a cent every run
                 n = self.sized(w)
-                if n and n["count"] >= o["asked"]:
+                if self.hedge_edge(o, w["hedge_plan"]) * 100 > self.ph("max_plausible_edge_cents", 15) + 1e-9:
+                    del want[o["key"]]
+                elif n and n["count"] >= o["asked"]:
                     want[o["key"]] = dict(w, px=o["px"], count=o["base_count"])
-            elif not w and now - o.get("edge_at", 0) < 60 and o.get("edge", -1) * 100 >= self.ph("min_net_edge_maker_cents") - 1e-9:
-                # one more cent wouldn't pay, but the order as it stands still does
-                want[o["key"]] = dict({k: o[k] for k in ("key", "ticker", "hedge_slug", "raw_side", "px", "hedge_raw", "hedge_limit",
-                                                         "hedge_plan", "fee_coef", "event_time", "sport", "best_bid")}, count=o["base_count"])
         return want, why
 
     def same_order(self, o, w):
@@ -387,6 +503,25 @@ class ReverseRunner(Runner):
             else:
                 self.trim()
 
+    unknown_try = 0.0
+
+    def check_unknown(self, orders):
+        # Dedicated account: even a timed-out placement can arrive after cancel-all.
+        unknown = orders.keys() - self.resting.keys() - self.gone.keys()
+        if not unknown:
+            return True
+        if not self.killed or (self.clock() >= self.lost_until and self.clock() - self.unknown_try >= lr.CANCEL_AGAIN_S):
+            self.unknown_try = self.clock()
+            self.lost()
+            self.kill(f"untracked open Polymarket US order {min(unknown)}: reconcile both venues")
+        return False
+
+    def uncertain_orders_clear(self):
+        try:
+            return self.check_unknown(self.call("polymarket_us", self.p.open_orders))
+        except ApiError:
+            return False
+
     def reconcile(self):
         super().reconcile()
         if self.resting and not self.killed:  # the cash may also have changed without us (a transfer, a withdrawal)
@@ -398,25 +533,51 @@ class ReverseRunner(Runner):
                 self.trim()
 
     # ------------------------------------------------------------------ fills
+    def poll_fills(self):
+        super().poll_fills()
+        # A slow cancellation may never stand between a known fill and its hedge.
+        # Rotate through stuck orders, at most one additional request per pass.
+        if self.recancel and not self.hedge_due():
+            oid = min(self.recancel, key=lambda k: self.gone[k].get("again", 0))
+            o = self.gone[oid]
+            o["again"] = self.clock()
+            try:
+                self.call("polymarket_us", self.p.cancel, oid, o["hedge_slug"])
+            except ApiError:
+                pass
+
     def new_fills(self):
         """What our orders filled since we last looked. Marks orders whose final state is known."""
         t, out = self.clock(), []
         follow = {**{k: o for k, o in self.gone.items() if not o.get("final")}, **self.resting}
-        if not follow:
-            self.blind_since = None
+        self.recancel = []
+        if not follow and not self.unsure and t >= self.lost_until:
+            self.clear_blind()
             return out
-        # First the orders whose read was refused last time: they may have filled, and after a refusal only one read may get through.
+        # Only urgent retries come before the open list. A recent cancel must not block other fills.
         got, busy, open_, listed = {}, False, {}, False
-        for oid in [k for k in self.unread if k in follow][:READS]:
+        stop_reads = False
+
+        def urgent(o):
+            return o.get("left_by_itself") or t - o.get("gone", t) > UNREAD_S
+
+        attempted = set()
+        for oid in [k for k in self.unread if k in follow and urgent(follow[k])][:1]:
+            attempted.add(oid)
+            follow[oid]["read_at"] = t
             try:
-                d = self.call("polymarket_us", self.read_ended, oid)
+                d = self.read_tracked(oid, follow[oid])
             except ApiError:
+                stop_reads = True
                 break
             if d == "busy":
                 busy = True
                 break
             got[oid] = d
-        if not busy:
+        # Once an urgent retry confirms a fill, get it to Kalshi before another read.
+        ready = any(d and float(d["cumQuantity"]) - follow[k]["filled"] >=
+                    (0.01 if d["state"] in FINAL else MIN_HEDGE) - 1e-9 for k, d in got.items())
+        if not busy and not ready:
             try:
                 open_, listed = self.call("polymarket_us", self.p.open_orders), True
             except Busy:
@@ -424,33 +585,62 @@ class ReverseRunner(Runner):
             except ApiError:
                 if not got:
                     raise
+        if listed:
+            self.check_unknown(open_)
         # Ended orders are read one by one, a few per pass: first those we didn't cancel (they may have filled), then the ones not
         # read for longest. "Too many requests" just ends the reading for now: it doesn't count as an API error.
-        left = [k for k in follow if k not in open_ and k not in got] if listed else []
+        left = [k for k in follow if k not in open_ and k not in attempted] if listed else []
         for k in left:
             if k in self.resting:
                 follow[k]["left_by_itself"] = True
         left.sort(key=lambda k: (not follow[k].get("left_by_itself"), follow[k].get("read_at", 0)))
-        unread = [k for k in self.unread if k in follow and k not in got and k not in open_]
-        for oid in [*got, *(k for k in follow if k in open_ and k not in got), *left[:READS]]:
+        unread = [k for k in self.unread if k in follow and (k not in got or (got[k] is None and not listed)) and k not in open_]
+        read_start = self.clock()  # a slow but successful open list still gets an ended-order read
+        for oid in [*got, *(k for k in follow if k in open_ and k not in got), *left[:READS - len(attempted)]]:
             o = follow[oid]
             if busy and oid not in open_ and oid not in got:
                 unread.append(oid)
                 continue
             try:
-                d = got.get(oid) or open_.get(oid)
+                d = got.get(oid)
+                if oid in open_:
+                    fresh = open_[oid]
+                    self.validate_tracked(oid, o, fresh)
+                    if not d or float(fresh.get("cumQuantity") or 0) > float(d.get("cumQuantity") or 0):
+                        d = fresh
                 if d is None and oid not in got:
+                    if out or stop_reads or self.clock() - read_start >= 3:
+                        if out and o.get("left_by_itself"):
+                            self.bell.set()  # hedge now, then promptly read the other possible fills
+                        break
                     o["read_at"] = t
-                    d = self.call("polymarket_us", self.read_ended, oid)
+                    d = self.read_tracked(oid, follow[oid])
                     if d == "busy":
                         busy = True
                         unread.append(oid)
                         continue
                 if d is None:
+                    # A single 404 can be temporary. Require a successful open-list check
+                    # and repeated absence after expiry before retiring a cancelled order.
+                    if listed and oid in self.gone and t >= o["expires"] and not o.get("waiting"):
+                        o["not_found"] = o.get("not_found", 0) + 1
+                        if o["not_found"] >= 3 and t - o["gone"] >= lr.GONE_KEEP_S:
+                            o["missing"] = True
                     continue
-                cum, state, avg = float(d.get("cumQuantity") or 0), d.get("state"), amount(d.get("avgPx"))
-                paid = amount(d.get("commissionNotionalTotalCollected"))
+                o.pop("not_found", None)
+                cum, state = float(d["cumQuantity"]), d["state"]
+                # Optional accounting fields must never suppress a confirmed fill.
+                avg, paid = None, 0.0
+                try:
+                    avg = amount(d.get("avgPx"))
+                    paid = amount(d.get("commissionNotionalTotalCollected"))
+                    if not 0 <= avg <= 1 or not math.isfinite(paid) or paid < 0:
+                        raise ValueError("invalid accounting values")
+                except (ValueError, TypeError, OverflowError):
+                    avg, paid = None, 0.0
+                    self.kill(f"invalid price or fee on {oid}: verify fill cost before restarting")
             except Exception as e:  # noqa: BLE001  (the fills already found in this pass must still be returned)
+                stop_reads = True
                 if not isinstance(e, ApiError):  # call() has counted and logged those
                     print(f"{now_iso()} ERROR reading order {oid}: {e!r}", file=sys.stderr)
                 continue
@@ -475,24 +665,18 @@ class ReverseRunner(Runner):
                 if new < 0.01:  # only once everything it filled is booked: until then it is read again on every pass
                     self.gone[oid]["final"] = True
             elif oid in self.gone and t - self.gone[oid].get("again", self.gone[oid]["gone"]) > RECANCEL_S:
-                self.gone[oid]["again"] = t
-                try:
-                    self.call("polymarket_us", self.p.cancel, oid, o["hedge_slug"])
-                except ApiError:
-                    pass
+                self.recancel.append(oid)
         self.unread = sorted(dict.fromkeys(unread), key=lambda k: (not follow[k].get("left_by_itself"), follow[k].get("read_at", 0)))
         # Orders we cancelled ourselves may take a while to read, many end at once; one that left the list by itself has probably filled.
-        if busy and (not listed or any(follow[k].get("left_by_itself") or t - follow[k].get("gone", t) > UNREAD_S for k in self.unread)):
+        if busy and (not listed or any(urgent(follow[k]) for k in self.unread)):
             self.blind(t)
         elif listed:
-            self.blind_since = None
+            self.clear_blind()
         return out
 
     def blind(self, t):
         """Polymarket US refuses our reads (429), so a fill may go unseen and unhedged: take the orders down, and stop if it lasts."""
-        if self.blind_since is None:
-            self.blind_since = t
-        gone = t - self.blind_since
+        gone = t - self.mark_blind(t)
         if gone > BLIND_KILL_S and not self.killed:
             self.kill(f"no complete look at our Polymarket US orders for {gone:.0f} s: too many requests (HTTP 429)")
         elif gone > BLIND_CANCEL_S and (self.resting or t < self.lost_until) and t - self.blind_try >= 3:
@@ -512,12 +696,37 @@ class ReverseRunner(Runner):
             if t - o["cancel_since"] > BLIND_CANCEL_S:
                 self.cancel_everything(f"a cancel didn't get through: {why}")
 
+    def failed_order_read(self, oid, order, error):
+        order["read_errors"] = order.get("read_errors", 0) + 1
+        if order["read_errors"] >= 3 and not self.killed:
+            self.kill(f"3 API errors reading Polymarket US order {oid}: {error}")
+
+    def validate_tracked(self, oid, order, d):
+        try:
+            validate_order(d, order)
+        except ApiError as e:
+            self.failed_order_read(oid, order, e)
+            raise
+        order.pop("read_errors", None)
+        return d
+
+    def read_tracked(self, oid, order):
+        try:
+            result = self.call("polymarket_us", self.read_ended, oid)
+        except Busy:
+            return "busy"
+        except ApiError as e:
+            self.failed_order_read(oid, order, e)
+            raise
+        return self.validate_tracked(oid, order, result) if result is not None else None
+
     def read_ended(self, oid):
         try:
-            return self.p.order(oid)
+            d = self.p.order(oid)
+            return validate_order(d) if d is not None else None
         except ApiError as e:
-            if "HTTP 429" in str(e):
-                return "busy"
+            if "HTTP 429" in str(e) and not isinstance(e, Busy):
+                raise Busy(str(e)) from e
             raise
 
     @staticmethod
@@ -534,22 +743,41 @@ class ReverseRunner(Runner):
     # ------------------------------------------------------------------ hedges
     def buy_hedge(self, x):
         o = x["o"]
-        if x.get("sent_id"):  # an earlier try got no answer: find out what it did before sending another
-            res = self.call("kalshi", self.k.find, o["ticker"], o["hedge_raw"], x["sent_id"], o["hedge_limit"])
-            if res is None and self.clock() - x["sent_at"] < LOOKUP_AFTER_S:
-                return 0.0, None, 0.0, "waiting to learn what the last try did"
-            x.pop("sent_id")
+        if x.get("sent_id"):
+            try:
+                res = self.call("kalshi", self.k.find, o["ticker"], o["hedge_raw"], x["sent_id"], o["hedge_limit"])
+            except AcceptedUnknown:
+                x["accepted"] = True
+                self.save()
+                raise
             if res is not None:
+                if res[0] > x["left"] + 1e-9:
+                    raise ApiError("kalshi: hedge lookup exceeds outstanding quantity")
+                x.pop("sent_id")
+                x.pop("accepted", None)
                 return self.paid(o, res)
+            if x.get("accepted") or self.clock() - x["sent_at"] < LOOKUP_AFTER_S:
+                return 0.0, None, 0.0, "waiting to learn what the last try did"
         qty = math.floor(round(x["left"] * 100, 4)) / 100
         if x.get("whole") and qty >= 1:
             qty = float(math.floor(qty))
-        x["sent_id"], x["sent_at"] = str(uuid.uuid4()), self.clock()
-        self.save()
+        # Retry a lost network request with the same identifier, even after a restart.
+        if not x.get("sent_id"):
+            # Replay the same attempt ID if a crash followed a failed disk write.
+            # A confirmed zero/partial result advances the attempt on the next buy.
+            attempt = x.get("hedge_attempt", 0)
+            name = f"jontay:{o['ticker']}:{x['fill']['fill_id']}:{attempt}"
+            x["sent_id"] = str(uuid.uuid5(uuid.NAMESPACE_URL, name))
+            x["hedge_attempt"] = attempt + 1
+        x["sent_at"] = self.clock()
+        self.save()  # disk errors block entries, never a hedge for an existing fill
         try:
             res = self.call("kalshi", self.k.buy_ioc, o["ticker"], o["hedge_raw"], o["hedge_limit"], qty, x["sent_id"])
-        except ApiError:
-            x["sent_at"] = self.clock()  # the wait before trusting "Kalshi has no such order" starts now, not before a slow timeout
+        except ApiError as e:
+            x["sent_at"] = self.clock()
+            if isinstance(e, AcceptedUnknown):
+                x["accepted"] = True
+            self.save()
             raise
         x.pop("sent_id")
         if "refused" in str(res[3]) and qty > 1 and qty != math.floor(qty):
@@ -567,13 +795,18 @@ class ReverseRunner(Runner):
     def settlement(self, market):
         if live_games.game_of(market) is None:
             return super().settlement(market)
-        return pmus_settlement(market)
+        return pmus_settlement(market, self.p)
 
 
-def pmus_settlement(slug):
+def pmus_settlement(slug, venue):
     """What YES paid on a settled Polymarket US market (0..1), or None if it hasn't settled."""
     try:
+        venue.pace()
         s = lr.public_get(f"{lr.PMUS_GATEWAY}/v1/markets/{slug}/settlement", timeout=3).get("settlement")
         return None if s is None else float(s)
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            venue.refused()
+        return None
     except Exception:  # noqa: BLE001
         return None

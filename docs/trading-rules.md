@@ -98,7 +98,7 @@ limit pauses the bot instead of stopping it (your choice, Dec 18).
   their own. For an instant stop, create the file `~/.config/jontay/STOP` on the server. The bot
   sees it within about 20 seconds and stays stopped until a person resets it.
 - **It also kills itself if:**
-  - either venue returns 3 errors in a row. While orders wait on Polymarket US, its "too many requests" replies don't count: the
+  - either venue returns 3 errors in a row, or the bot fails to read the same Polymarket US order 3 times in a row, even if other reads succeed. While orders wait on Polymarket US, its "too many requests" replies don't count. The
     bot slows down instead. After about 6 seconds without a complete look at its orders it cancels every waiting order and carries on
     when it can; after 60 seconds it stops itself. A fill in that time is hedged late, maybe at a worse price or not at all. If the
     cancel is refused too, it is tried again every few seconds; the orders expire by themselves within 15 minutes (since Dec 27, 2026),
@@ -190,10 +190,21 @@ The resting-order strategy needs the bot to hedge within **seconds** of a fill, 
 - **It can restart without you.** A push alone never restarts a live bot. But the server restarts it by itself after a crash or a
   reboot, and it then runs whatever code and config was last fetched from `main`. So treat anything pushed to `main` as able to go
   live at any time.
+- **If a placement reply is missing or unreadable,** the bot requests cancellation of all resting orders and blocks that market
+  and its hedge for at least 150 seconds. Both markets stay blocked until two consecutive clean position checks, including one
+  after the timer expires. A restart preserves the block and restarts the checks. An untracked open order on the
+  dedicated Polymarket US account stops trading and triggers another cancellation request.
+  A dry run preserves the live orders for recovery. After expiry, the runner retires a cancelled order with no known pending
+  quantity only after three not-found replies with successful open-order checks and at least 30 minutes since cancellation.
 - **Every start cancels all resting orders** on both the Kalshi and Polymarket US accounts, including ones you placed yourself. The first log line says
   LIVE or DRY_RUN and names any gate that is still closed.
-- **After a kill,** a restart alone doesn't clear it. First check both venues for a position without its hedge, because a reset
-  also wipes the bot's list of unhedged fills, its position records and its balance high point.
+- **After a kill,** a restart alone doesn't clear it. Check both venues for open orders, fills and positions without a hedge.
+  Reset keeps order IDs, recorded fills and the position record so the bot can find fills it missed while reads were unavailable.
+  It clears the balance high point and ends pending hedge retries, recording their outstanding amounts. Reconcile those amounts
+  before restarting. **If you hedged manually and any order is unresolved, do not restart.** The bot may hedge
+  an unread fill again. A plain reset keeps these orders for automatic recovery.
+  After reconciling both venues, `--reset --accept-positions` discards the position comparison record and keeps fill history.
+  It refuses to proceed if orders or placements remain unresolved or hedge retries are pending.
   The open-hedge caps survive a reset, because they're also counted from its order and fill logs and the venues. Delete the STOP file if there is
   one. Then, on the server, stop `jontay-live`, run `python3 scripts/live_runner.py --reset` in the project folder, and start
   it again.

@@ -159,9 +159,8 @@ def hedges(rows, ts, contracts=50, max_spread=0.10, min_net=0.0):
 
 # ---------------------------------------------------------------- order-book depth (contracts available at the quoted ask)
 def _get(url):
-    if "polymarket.us" in url and pmus_pace.holding():
+    if not pmus_pace.pace(url, skip_if_holding=True):
         return None
-    pmus_pace.pace(url)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
             return json.load(r)
@@ -172,16 +171,20 @@ def _get(url):
 
 
 def depth(venue, market_id, side_yes, flipped, price):
-    """Contracts offered at or below `price` for the row's YES (side_yes=True) or NO side."""
+    """Contracts offered at or below `price` for the row's YES (side_yes=True) or NO side, or None if unread."""
     raw_yes = side_yes != bool(int(flipped or 0))  # which side on the venue's own book
     if venue == "kalshi":
         d = _get(f"https://api.elections.kalshi.com/trade-api/v2/markets/{market_id}/orderbook")
-        ob = (d or {}).get("orderbook_fp") or {}
+        if d is None:
+            return None
+        ob = d.get("orderbook_fp") or {}
         # buying YES fills against NO bids (price 1 - bid); buying NO fills against YES bids
         bids = ob.get("no_dollars" if raw_yes else "yes_dollars") or []
         return round(sum(float(q) for p, q in bids if 1 - float(p) <= price + 1e-9), 2)
     d = _get(f"https://gateway.polymarket.us/v1/markets/{market_id}/book")
-    md = (d or {}).get("marketData") or {}
+    if d is None:
+        return None
+    md = d.get("marketData") or {}
     # buying YES lifts offers; buying NO (= selling YES) hits YES bids at 1 - price
     levels = md.get("offers" if raw_yes else "bids") or []
     ok = (lambda px: px <= price + 1e-9) if raw_yes else (lambda px: 1 - px <= price + 1e-9)
@@ -192,6 +195,9 @@ def size_up(o, budget):
     """Re-price a hedge at the size both books and the per-venue budget allow."""
     o["a_depth"] = depth(o["a_venue"], o["a_id"], True, o["a_flipped"], o["a_price"])
     o["b_depth"] = depth(o["b_venue"], o["b_id"], False, o["b_flipped"], o["b_price"])
+    if o["a_depth"] is None or o["b_depth"] is None:
+        o.update(contracts=None, fees=None, net_total=None)
+        return o
     cap_a = budget / o["a_price"] if o["a_venue"] != o["b_venue"] else budget / (o["a_price"] + o["b_price"])
     cap_b = budget / o["b_price"] if o["a_venue"] != o["b_venue"] else cap_a
     c = math.floor(min(o["a_depth"], o["b_depth"], cap_a, cap_b))
@@ -210,7 +216,7 @@ def detect_and_log(rows, ts, fetch_depth=True, budget=50.0, log=LOG, min_net=0.0
     print(f"gap detector: {len(hs)} hedges with guaranteed net >= {min_net:+.3f} per contract (before sizing)")
     if fetch_depth:
         top = [dict(o, net_top=o["net_per_contract"]) for o in hs[:40]]  # top 40 only, to keep the run fast
-        hs = [size_up(o, budget) for o in top]
+        hs = [o for o in (size_up(o, budget) for o in top) if o["a_depth"] is not None and o["b_depth"] is not None]
         if hs and log:
             new = not CANDS.exists()
             CANDS.parent.mkdir(parents=True, exist_ok=True)
@@ -257,7 +263,9 @@ def main():
     if a.depth:
         hs = [size_up(o, 50.0) for o in hs[: a.top]]
     for o in hs[: a.top]:
-        sz = f" depth {o.get('a_depth')}/{o.get('b_depth')} -> {o['contracts']} contracts ${o['net_total']:+.2f}" if a.depth else ""
+        sz = (f" depth {o.get('a_depth')}/{o.get('b_depth')} -> unavailable"
+              if o.get("a_depth") is None or o.get("b_depth") is None
+              else f" depth {o.get('a_depth')}/{o.get('b_depth')} -> {o['contracts']} contracts ${o['net_total']:+.2f}") if a.depth else ""
         print(f"  {o['net_per_contract']:+.3f} {o['market_type']:<9}{o['player'] or o['teams']:<22} "
               f"YES>{o['a_line']} {o['a_venue']}@{o['a_price']:.2f} + NO>{o['b_line']} {o['b_venue']}@{o['b_price']:.2f}"
               f"{' (middle)' if o['middle'] else ''}{sz}")

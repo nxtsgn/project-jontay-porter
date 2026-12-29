@@ -3,6 +3,7 @@ import csv
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -75,6 +76,7 @@ class ReconcileTest(unittest.TestCase):
 
 
 class DepthTest(unittest.TestCase):
+    @mock.patch("find_arbs._get", new=lambda url: None)
     def test_hedger_does_not_take_the_same_depth_twice(self):
         import hedger as hg
         h = hg.Hedger(tempfile.mkdtemp())

@@ -107,10 +107,11 @@ def epoch(s):
     return int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp())
 
 
-def get(url, params, tries=4):
+def get(url, params, tries=4, skip_if_holding=False):
     """GET with backoff; Kalshi rate-limits (HTTP 429) when many plans are resolved at once."""
     for i in range(tries):
-        pmus_pace.pace(url)
+        if not pmus_pace.pace(url, skip_if_holding=skip_if_holding):
+            return None
         try:
             with urllib.request.urlopen(urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=UA), timeout=30) as r:
                 return json.load(r)
@@ -323,9 +324,10 @@ def cancel_time(o, start, end):
     return None
 
 
-def hedge_levels(o, tries=4):
+def hedge_levels(o, tries=4, skip_if_holding=False):
     """Polymarket US book for the hedge side as [(our price, qty)], cheapest first. Uses the live book at resolve time."""
-    h = get(f"https://gateway.polymarket.us/v1/markets/{o['hedge_id']}/book", {}, tries)
+    h = get(f"https://gateway.polymarket.us/v1/markets/{o['hedge_id']}/book", {}, tries,
+            skip_if_holding=skip_if_holding)
     md = (h or {}).get("marketData") or {}
     raw_yes = (o["hedge_norm_side"] == "yes") != bool(int(o.get("hedge_flipped") or 0))
     if raw_yes:  # buy YES: lift offers
