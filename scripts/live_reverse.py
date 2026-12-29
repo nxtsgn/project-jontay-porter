@@ -377,6 +377,10 @@ class ReverseRunner(Runner):
     blind_since, blind_try = None, 0.0  # first refused read since the last complete look at our orders; when blind() last cancelled
     _blind_lock = threading.Lock()
 
+    def __init__(self, *args, **kwargs):
+        self._unsaved_gaps = set()
+        super().__init__(*args, **kwargs)
+
     def mark_blind(self, t):
         with self._blind_lock:
             if self.blind_since is None:
@@ -764,6 +768,19 @@ class ReverseRunner(Runner):
                    for o in [*self.resting.values(), *self.gone.values()] if o["hedge_slug"] == market)
 
     # ------------------------------------------------------------------ hedges
+    def save(self):
+        saved = super().save()
+        if saved:
+            self._unsaved_gaps = set()
+        return saved
+
+    def finish(self, x, now, status):
+        # A sub-cent remainder or a timed-out fill without a retry leaves pending.
+        # Until saved, a restart could regroup it with a later fill of this order.
+        if x["left"] > 0 and not any(y is not x and y["fill"] is x["fill"] for y in self.pending):
+            self._unsaved_gaps.add(x["fill"]["order_id"])
+        super().finish(x, now, status)
+
     def buy_hedge(self, x):
         o = x["o"]
         if x.get("sent_id"):
@@ -814,8 +831,9 @@ class ReverseRunner(Runner):
             # With no durable record a restart only sees the total filled. Keep the
             # hedged quantity contiguous so replay never jumps over an unfilled gap.
             f = x["fill"]
-            if any(y is not x and y["fill"]["order_id"] == f["order_id"] and y["left"] >= lr.MIN_PMUS_QTY
-                   and y["fill"].get("start_qty", 0) < f.get("start_qty", 0) for y in self.pending):
+            if f["order_id"] in self._unsaved_gaps or any(
+                    y is not x and y["fill"]["order_id"] == f["order_id"] and y["left"] > 0
+                    and y["fill"].get("start_qty", 0) < f.get("start_qty", 0) for y in self.pending):
                 if new_attempt:
                     x.pop("sent_id")
                     x["hedge_attempt"] = attempt

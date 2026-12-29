@@ -1535,6 +1535,9 @@ class Runner:
             if x.get("retry") and now < x.get("next", 0):
                 continue
             x["next"] = now + LATE_RETRY_S
+            # Normalize decimal contract balances, including restored state. A one-cent
+            # remainder (e.g. 3 - 2.99) must stay eligible for hedging.
+            x["left"] = round(x["left"], 9)
             if x["left"] >= MIN_PMUS_QTY:
                 try:
                     got, avg, pfee, detail = self.buy_hedge(x)
@@ -1554,7 +1557,7 @@ class Runner:
                     x["got"] += got
                     x["spend"] += got * avg
                     x["pfee"] += pfee
-                    x["left"] -= got
+                    x["left"] = round(x["left"] - got, 9)
                     sign = 1 if o["hedge_raw"] == "yes" else -1
                     leg = (self.hedge_venue, self.hedge_mkt(o))
                     self.book[leg] = self.book.get(leg, 0.0) + sign * got

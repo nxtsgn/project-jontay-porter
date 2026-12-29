@@ -181,6 +181,17 @@ class PayloadSafety(tr.Base):
     def test_partial_before_regrouped_fill(self):
         self.check_gap(1 / 3)
 
+    def test_cent_before_regrouped_fill(self):
+        self.check_gap(2.99 / 3)
+
+    def test_subcent_before_regrouped_fill(self):
+        with mock.patch.object(lr, "write_whole", side_effect=OSError("disk full")):
+            for cum in (3.005, 8):
+                self.p.fill("p1", cum)
+                self.r.poll_fills()
+        self.assertEqual([h[3] for h in self.k.hedges], [3])
+        self.restart_and_check_eight()
+
     def test_timeout_before_regrouped_fill(self):
         self.check_gap(None)
 
