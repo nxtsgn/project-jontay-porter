@@ -209,6 +209,10 @@ class PmusRest(lr.PmusLive):
         return order
 
 
+class HistoryPending(Exception):
+    """Continue the bounded history scan before considering a retry."""
+
+
 class AcceptedUnknown(ApiError):
     """An accepted hedge cannot safely be sent again, even if it is absent from the latest order list."""
 
@@ -287,7 +291,7 @@ class KalshiHedge(lr.KalshiLive):
         # Only an unacknowledged POST can retry, always under the same client ID.
         if not hasattr(self, "_history"):
             self._history = {}
-        cursor = self._history.get(client_id)
+        cursor = self._history.pop(client_id, None)
         for _ in range(2):
             params = {"ticker": ticker, "limit": 50}
             if cursor:
@@ -297,15 +301,15 @@ class KalshiHedge(lr.KalshiLive):
                 raise ApiError(f"kalshi orders: HTTP {st} {str(d)[:200]}")
             o = next((x for x in d["orders"] if x.get("client_order_id") == client_id), None)
             if o is not None:
-                self._history.pop(client_id, None)
                 break
-            if not d.get("cursor") or d["cursor"] == cursor:
-                self._history.pop(client_id, None)
+            if d.get("cursor") in (None, ""):
                 return None
+            if not lr.valid_id(d["cursor"]) or d["cursor"] == cursor:
+                raise ApiError("kalshi orders: invalid or stalled cursor")
             cursor = d["cursor"]
         else:
             self._history[client_id] = cursor
-            return None
+            raise HistoryPending
         try:
             got = quantity(o, "fill_count_fp")
             if not lr.valid_id(o.get("order_id")) or o.get("status") not in ("executed", "canceled"):
@@ -765,6 +769,8 @@ class ReverseRunner(Runner):
         if x.get("sent_id"):
             try:
                 res = self.call("kalshi", self.k.find, o["ticker"], o["hedge_raw"], x["sent_id"], o["hedge_limit"])
+            except HistoryPending:
+                return 0.0, None, 0.0, "checking older orders before retry"
             except AcceptedUnknown:
                 x["accepted"] = True
                 self.save()
@@ -774,7 +780,7 @@ class ReverseRunner(Runner):
                     raise ApiError("kalshi: hedge lookup exceeds outstanding quantity")
                 x.pop("sent_id")
                 x.pop("accepted", None)
-                if res[0]:
+                if res[0] and "start_qty" in x["fill"]:
                     x["hedge_attempt"] = 0
                 return self.paid(o, res)
             if x.get("accepted") or self.clock() - x["sent_at"] < LOOKUP_AFTER_S:
@@ -783,15 +789,20 @@ class ReverseRunner(Runner):
         if x.get("whole") and qty >= 1:
             qty = float(math.floor(qty))
         # Retry a lost network request with the same identifier, even after a restart.
-        if not x.get("sent_id"):
+        new_attempt = not x.get("sent_id")
+        if new_attempt:
             # Replay the same attempt ID if a crash followed a failed disk write.
             # A confirmed zero/partial result advances the attempt on the next buy.
             attempt = x.get("hedge_attempt", 0)
             # The ending quantity can grow before a restart. Identify the start of
             # this unhedged interval instead, so the previous IOC is discoverable.
             f = x["fill"]
-            start = f.get("start_qty", 0) + f["qty"] - x["left"]
-            name = f"jontay:{o['ticker']}:{f['order_id']}:{start:.4f}:{attempt}"
+            if "start_qty" in f:
+                start = f["start_qty"] + f["qty"] - x["left"]
+                name = f"jontay:{o['ticker']}:{f['order_id']}:{start:.4f}:{attempt}"
+            else:
+                # Preserve original IDs for separate pending fills from an older state.
+                name = f"jontay:{o['ticker']}:{f['fill_id']}:{attempt}"
             x["sent_id"] = str(uuid.uuid5(uuid.NAMESPACE_URL, name))
             x["hedge_attempt"] = attempt + 1
             if f["order_id"] in self.recovered_orders:
@@ -799,7 +810,16 @@ class ReverseRunner(Runner):
                 x["sent_at"] = self.clock() - LOOKUP_AFTER_S
                 return self.buy_hedge(x)
         x["sent_at"] = self.clock()
-        self.save()  # disk errors block entries, never a hedge for an existing fill
+        if not self.save():
+            # With no durable record a restart only sees the total filled. Keep the
+            # hedged quantity contiguous so replay never jumps over an unfilled gap.
+            f = x["fill"]
+            if any(y is not x and y["fill"]["order_id"] == f["order_id"] and y["left"] >= lr.MIN_PMUS_QTY
+                   and y["fill"].get("start_qty", 0) < f.get("start_qty", 0) for y in self.pending):
+                if new_attempt:
+                    x.pop("sent_id")
+                    x["hedge_attempt"] = attempt
+                return 0.0, None, 0.0, "waiting for earlier portion of this order during disk failure"
         try:
             res = self.call("kalshi", self.k.buy_ioc, o["ticker"], o["hedge_raw"], o["hedge_limit"], qty, x["sent_id"])
         except ApiError as e:
@@ -809,10 +829,14 @@ class ReverseRunner(Runner):
             self.save()
             raise
         x.pop("sent_id")
-        if res[0]:
+        if res[0] and "start_qty" in x["fill"]:
             x["hedge_attempt"] = 0
-        if "refused" in str(res[3]) and qty > 1 and qty != math.floor(qty):
-            x["whole"] = True  # this market may not take fractions: hedge the whole contracts, the rest is a small leftover
+        if str(res[3]).startswith("refused"):
+            # A refused request has no order-history row. Reuse its slot so recovery
+            # can still locate a later successful hedge if storage remains unavailable.
+            x["hedge_attempt"] = max(0, x.get("hedge_attempt", 1) - 1)
+            if qty > 1 and qty != math.floor(qty):
+                x["whole"] = True  # this market may not take fractions
         return self.paid(o, res)
 
     def paid(self, o, res):

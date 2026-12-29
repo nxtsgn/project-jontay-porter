@@ -1,4 +1,5 @@
 """Incomplete exchange responses must not create a second hedge or erase an unseen fill."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -144,6 +145,96 @@ class PayloadSafety(tr.Base):
             self.r.poll_fills()
         self.assertEqual([h[3] for h in self.k.hedges], [3, 5])
         self.assertFalse(self.r.pending)
+
+    def restart_and_check_eight(self):
+        self.r = self.make()
+        self.p.cancel_all()
+        for _ in range(12):
+            self.t[0] += 1.5
+            self.r.poll_fills()
+        self.assertFalse(self.r.pending)
+        self.assertEqual(sum(v[0] for v in self.k.known.values()), 8)
+
+    def check_gap(self, first):
+        buy = self.k.buy_ioc
+        fills = iter([first, 0])
+
+        def send(*args):
+            self.k.ratio = next(fills, 1)
+            if self.k.ratio is None:
+                raise lr.ApiError("timeout")
+            return buy(*args)
+
+        with mock.patch.object(lr, "write_whole", side_effect=OSError("disk full")), \
+                mock.patch.object(self.k, "buy_ioc", side_effect=send):
+            for cum in (3, 8):
+                self.p.fill("p1", cum)
+                self.t[0] += 1.5
+                self.r.poll_fills()
+            self.assertNotIn(5, [h[3] for h in self.k.hedges])
+        self.k.ratio = 1
+        self.restart_and_check_eight()
+
+    def test_zero_before_regrouped_fill(self):
+        self.check_gap(0)
+
+    def test_partial_before_regrouped_fill(self):
+        self.check_gap(1 / 3)
+
+    def test_timeout_before_regrouped_fill(self):
+        self.check_gap(None)
+
+    def test_refused_attempt_leaves_no_history_gap(self):
+        self.p.fill("p1", 8)
+        with mock.patch.object(lr, "write_whole", side_effect=OSError("disk full")):
+            with mock.patch.object(self.k, "buy_ioc", return_value=(0, None, 0, "refused: transient")):
+                self.r.poll_fills()
+            self.r.poll_fills()
+        self.assertEqual(len(self.k.hedges), 1)
+        self.restart_and_check_eight()
+        self.assertEqual(len(self.k.hedges), 1)
+
+    def test_legacy_pending_fills_keep_distinct_attempts(self):
+        self.k.ratio = 0
+        for cum in (3, 8):
+            self.p.fill("p1", cum)
+            self.r.poll_fills()
+        path = Path(self.tmp.name) / "live_state.json"
+        state = json.loads(path.read_text())
+        for x in state["pending"]:
+            del x["fill"]["start_qty"]
+            x.pop("hedge_attempt", None)
+        path.write_text(json.dumps(state))
+        self.k.known.clear()
+        self.k.ratio = 1
+        self.restart_and_check_eight()
+
+    def test_incomplete_history_does_not_authorize_another_post(self):
+        self.p.fill("p1", 8)
+        self.k.lose_reply = True
+        self.r.poll_fills()
+        cid = next(iter(self.k.known))
+        h = rv.KalshiHedge()
+        self.k.find = h.find
+        self.t[0] += 10
+        pages = [(200, dict(orders=[], cursor="a")), (200, dict(orders=[], cursor="b")),
+                 (200, dict(orders=[dict(client_order_id=cid, order_id="x", status="executed", fill_count_fp="8")]))]
+        with mock.patch.object(rv, "signed", side_effect=pages), mock.patch.object(h, "price", return_value=.56):
+            self.r.poll_fills()
+            self.assertTrue(self.r.pending)
+            self.r.poll_fills()
+        self.assertEqual(len(self.k.hedges), 1)
+        self.assertFalse(self.r.pending)
+
+    def test_invalid_cursor_restarts_search_without_claiming_absence(self):
+        h = rv.KalshiHedge()
+        pages = [(200, dict(orders=[], cursor="a")), (200, dict(orders=[], cursor="b")),
+                 (400, {}), (200, dict(orders=[], cursor="c")), (200, dict(orders=[], cursor="c"))]
+        with mock.patch.object(rv, "signed", side_effect=pages) as send:
+            self.assertRaises(rv.HistoryPending, h.find, "K", "yes", "cid", .5)
+            self.assertRaises(lr.ApiError, h.find, "K", "yes", "cid", .5)
+            self.assertRaises(lr.ApiError, h.find, "K", "yes", "cid", .5)
+            self.assertNotIn("cursor", send.call_args_list[3].args[4])
 
     def test_fill_grows_during_crash_after_unpersisted_hedge(self):
         self.p.fill("p1", 4)
