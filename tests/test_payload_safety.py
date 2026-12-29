@@ -93,6 +93,22 @@ class PayloadSafety(tr.Base):
 
 
 
+    def test_slow_list_is_not_repeated_between_simultaneous_fills(self):
+        self.plans = [tr.plan(i) for i in range(5)]
+        self.r.sync()
+        for oid in list(self.r.resting):
+            self.p.fill(oid, 9)
+        original = self.p.open_orders
+        def slow():
+            self.t[0] += 3.9
+            return original()
+        self.p.open_orders = mock.Mock(side_effect=slow)
+        for _ in range(5):
+            self.r.bell.clear()
+            self.r.poll_fills()
+        self.assertEqual(len(self.k.hedges), 5)
+        self.assertEqual(self.p.open_orders.call_count, 1)
+
     def test_slow_open_list_does_not_starve_ended_order_read(self):
         self.p.fill("p1", 9)
         original = self.p.open_orders
@@ -113,7 +129,80 @@ class PayloadSafety(tr.Base):
         self.r = self.make()
         with mock.patch.object(self.k, "buy_ioc", wraps=self.k.buy_ioc) as buy:
             self.r.poll_fills()
-            self.assertEqual(buy.call_args.args[-1], saved_id)
+            buy.assert_not_called()
+            self.assertEqual(list(self.k.known), [saved_id])
+
+    def test_regrouped_fills_after_disk_failure_recover_each_prior_hedge(self):
+        with mock.patch.object(lr, "write_whole", side_effect=OSError("disk full")):
+            self.p.fill("p1", 3)
+            self.r.poll_fills()
+            self.p.fill("p1", 8)
+            self.r.poll_fills()
+        self.r = self.make()
+        self.p.cancel_all()
+        for _ in range(4):
+            self.r.poll_fills()
+        self.assertEqual([h[3] for h in self.k.hedges], [3, 5])
+        self.assertFalse(self.r.pending)
+
+    def test_fill_grows_during_crash_after_unpersisted_hedge(self):
+        self.p.fill("p1", 4)
+        with mock.patch.object(lr, "write_whole", side_effect=OSError("disk full")), \
+                mock.patch.object(self.r, "log_order", side_effect=SystemExit):
+            self.assertRaises(SystemExit, self.r.poll_fills)
+        self.p.fill("p1", 9)
+        self.r = self.make()
+        for _ in range(3):
+            self.r.poll_fills()
+        self.assertEqual([h[3] for h in self.k.hedges], [4, 5])
+
+    def test_late_fill_retry_and_stop_survive_crash_before_log_flush(self):
+        self.p.fill("p1", 9)
+        self.k.ratio = 0
+        self.r.poll_fills()
+        self.t[0] += 30
+        with mock.patch.object(self.r, "write_unlogged", side_effect=SystemExit):
+            self.assertRaises(SystemExit, self.r.poll_fills)
+        self.r = self.make()
+        self.assertTrue(self.r.killed)
+        self.assertTrue(self.r.pending[0]["retry"])
+        self.k.ratio = 1
+        self.t[0] += lr.LATE_RETRY_S
+        self.r.poll_fills()
+        self.assertFalse(self.r.pending)
+        self.assertEqual(self.k.hedges[-1][3], 9)
+
+    def test_bad_open_order_cannot_hide_an_ended_fill(self):
+        self.plans = [tr.plan(), tr.plan(1)]
+        self.r.sync()
+        self.p.o["p1"].pop("cumQuantity")
+        self.p.fill("p2", 9)
+        self.r.poll_fills()
+        self.assertEqual([leg[3] for leg in self.k.hedges], [9])
+
+    def test_failed_urgent_retry_does_not_starve_another_ended_fill(self):
+        self.plans = [tr.plan(), tr.plan(1)]
+        self.r.sync()
+        self.p.cancel("p1", "")
+        self.r.unread = ["p1"]
+        self.r.resting["p1"]["left_by_itself"] = True
+        self.p.fill("p2", 9)
+        real = self.p.order
+        def order(oid):
+            if oid == "p1":
+                raise lr.ApiError("HTTP 500")
+            return real(oid)
+        self.p.order = order
+        self.r.poll_fills()
+        self.assertEqual([leg[3] for leg in self.k.hedges], [9])
+
+    def test_lookup_checks_second_page(self):
+        h = rv.KalshiHedge()
+        pages = [(200, dict(orders=[], cursor="next")),
+                 (200, dict(orders=[dict(order_id="id", client_order_id="cid", status="canceled", fill_count_fp="0")]))]
+        with mock.patch.object(rv, "signed", side_effect=pages) as send:
+            self.assertEqual(h.find("K", "yes", "cid", .5)[0], 0)
+            self.assertEqual(send.call_args.args[4]["cursor"], "next")
 
     def test_bad_accounting_data_stops_entries_but_not_confirmed_hedge(self):
         self.p.fill("p1", 9)

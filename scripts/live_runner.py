@@ -742,6 +742,7 @@ class Runner:
         # Left by the other direction: its orders can't be followed from here (main() cancels them all, and reconcile() stops
         # the bot if one filled), and a fill it hadn't hedged is for a person to look at.
         self.gone = {oid: o for oid, o in self.gone.items() if o.get("rest", "kalshi") == self.rest_venue}
+        self.recovered_orders = set(self.gone)
         other = [x for x in self.pending if x["o"].get("rest", "kalshi") != self.rest_venue]
         if other:
             names = ", ".join(x["o"]["ticker"] for x in other[:3])
@@ -1563,18 +1564,26 @@ class Runner:
                 # all that is unhedged right now, this fill included (what we paid for it is what we can lose)
                 at_risk = sum(y["left"] * y["fill_px"] for y in self.pending)
                 small = not done and at_risk < self.limits["portfolio"].get("small_unhedged_usd", 0.0)
-                self.finish(x, self.clock(), "hedged" if done else ("PARTIAL" if x["got"] else "UNHEDGED"))
+                # Save the kill and replacement retry together with the late fill record.
+                # A crash while writing the log must not leave an unhedged fill without a retry.
+                stop_reason = None
                 if not done:
                     if small:  # a sliver (e.g. 0.30 contracts, 10c) doesn't stop the bot; it is retried calmly
                         print(f"{now_iso()} small unhedged: {x['left']:g} {o['ticker']} (${at_risk:.2f} unhedged in all, "
                               f"under ${self.limits['portfolio']['small_unhedged_usd']:g}); not stopping, retrying",
                               file=sys.stderr)
                     else:
-                        self.kill(f"fill on {o['ticker']} still {x['left']:g} contracts unhedged after "
+                        stop_reason = (f"fill on {o['ticker']} still {x['left']:g} contracts unhedged after "
                                   f"{self.pf('max_unhedged_seconds', 15)} s (hedge limit {o['hedge_limit']})")
                     # keep the remainder on the list: it is retried at the same limit until the game starts
                     if not self.too_close(o, now):
                         self.pending.append(dict(x, first=now, got=0.0, spend=0.0, pfee=0.0, retry=True, small=small))
+                if stop_reason and not self.killed:
+                    self.killed = dict(reason=stop_reason, at=now_iso(self.clock()))
+                    print(f"{now_iso()} KILLED: {stop_reason}", file=sys.stderr)
+                self.finish(x, self.clock(), "hedged" if done else ("PARTIAL" if x["got"] else "UNHEDGED"))
+                if stop_reason:
+                    self.kill(stop_reason)
         if self.pending or self._had_pending:  # save while anything is unhedged, and once more when it clears
             self.save()
         self._had_pending = bool(self.pending)

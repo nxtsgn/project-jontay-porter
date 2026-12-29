@@ -188,8 +188,7 @@ class PmusRest(lr.PmusLive):
         if st != 200 or "error" in d:
             raise ApiError(f"polymarket_us open orders: HTTP {st} {str(d)[:200]}")
         rows = d.get("orders")
-        if not isinstance(rows, list) or any(not isinstance(o, dict) or not isinstance(o.get("id"), str)
-                                             or not o["id"] for o in rows):
+        if not isinstance(rows, list) or any(not isinstance(o, dict) or not lr.valid_id(o.get("id")) for o in rows):
             raise ApiError("polymarket_us: invalid open orders list")
         orders = {o["id"]: o for o in rows}
         if len(orders) != len(rows):
@@ -284,13 +283,28 @@ class KalshiHedge(lr.KalshiLive):
 
     def find(self, ticker, raw_side, client_id, limit_px):
         """What became of an order whose reply was lost: like buy_ioc, or None if Kalshi has no such order."""
-        st, d = signed("kalshi", "GET", self.base, lr.KPATH + "/portfolio/orders", {"ticker": ticker, "limit": 50}, timeout=4)
-        if st != 200 or not isinstance(d.get("orders"), list) or any(not isinstance(row, dict) for row in d["orders"]):
-            raise ApiError(f"kalshi orders: HTTP {st} {str(d)[:200]}")
-        o = next((x for x in d["orders"] if x.get("client_order_id") == client_id), None)
-        if o is None:
-            if d.get("cursor"):
-                raise ApiError("kalshi: incomplete order history")
+        # Keep each lookup bounded. If history continues, resume on the next pass.
+        # Only an unacknowledged POST can retry, always under the same client ID.
+        if not hasattr(self, "_history"):
+            self._history = {}
+        cursor = self._history.get(client_id)
+        for _ in range(2):
+            params = {"ticker": ticker, "limit": 50}
+            if cursor:
+                params["cursor"] = cursor
+            st, d = signed("kalshi", "GET", self.base, lr.KPATH + "/portfolio/orders", params, timeout=3)
+            if st != 200 or not isinstance(d.get("orders"), list) or any(not isinstance(row, dict) for row in d["orders"]):
+                raise ApiError(f"kalshi orders: HTTP {st} {str(d)[:200]}")
+            o = next((x for x in d["orders"] if x.get("client_order_id") == client_id), None)
+            if o is not None:
+                self._history.pop(client_id, None)
+                break
+            if not d.get("cursor") or d["cursor"] == cursor:
+                self._history.pop(client_id, None)
+                return None
+            cursor = d["cursor"]
+        else:
+            self._history[client_id] = cursor
             return None
         try:
             got = quantity(o, "fill_count_fp")
@@ -568,7 +582,7 @@ class ReverseRunner(Runner):
             try:
                 d = self.read_tracked(oid, follow[oid])
             except ApiError:
-                stop_reads = True
+                # This id already had its turn. Other orders still need a read.
                 break
             if d == "busy":
                 busy = True
@@ -611,7 +625,9 @@ class ReverseRunner(Runner):
                 if d is None and oid not in got:
                     if out or stop_reads or self.clock() - read_start >= 3:
                         if out and o.get("left_by_itself"):
-                            self.bell.set()  # hedge now, then promptly read the other possible fills
+                            # Resume from the known ended IDs without paying for another slow list first.
+                            unread.extend(k for k in left[left.index(oid):] if follow[k].get("left_by_itself"))
+                            self.bell.set()
                         break
                     o["read_at"] = t
                     d = self.read_tracked(oid, follow[oid])
@@ -640,7 +656,8 @@ class ReverseRunner(Runner):
                     avg, paid = None, 0.0
                     self.kill(f"invalid price or fee on {oid}: verify fill cost before restarting")
             except Exception as e:  # noqa: BLE001  (the fills already found in this pass must still be returned)
-                stop_reads = True
+                if oid not in open_:
+                    stop_reads = True
                 if not isinstance(e, ApiError):  # call() has counted and logged those
                     print(f"{now_iso()} ERROR reading order {oid}: {e!r}", file=sys.stderr)
                 continue
@@ -652,7 +669,7 @@ class ReverseRunner(Runner):
                           "check the Polymarket US price convention (venues.py)")
             o["waiting"] = 0.0
             if new >= 0.01 and (new >= MIN_HEDGE - 1e-9 or final):
-                out.append(dict(fill_id=f"{oid}:{cum:g}", order_id=oid, raw_side=o["raw_side"], px=o["px"], qty=new,
+                out.append(dict(fill_id=f"{oid}:{cum:g}", order_id=oid, start_qty=o["filled"], raw_side=o["raw_side"], px=o["px"], qty=new,
                                 fee=paid * new / cum, ts=self.stamp(t)))
             elif new > 0:
                 o["waiting"] = new
@@ -667,6 +684,8 @@ class ReverseRunner(Runner):
             elif oid in self.gone and t - self.gone[oid].get("again", self.gone[oid]["gone"]) > RECANCEL_S:
                 self.recancel.append(oid)
         self.unread = sorted(dict.fromkeys(unread), key=lambda k: (not follow[k].get("left_by_itself"), follow[k].get("read_at", 0)))
+        if out and any(follow[k].get("left_by_itself") for k in self.unread):
+            self.bell.set()
         # Orders we cancelled ourselves may take a while to read, many end at once; one that left the list by itself has probably filled.
         if busy and (not listed or any(urgent(follow[k]) for k in self.unread)):
             self.blind(t)
@@ -755,6 +774,8 @@ class ReverseRunner(Runner):
                     raise ApiError("kalshi: hedge lookup exceeds outstanding quantity")
                 x.pop("sent_id")
                 x.pop("accepted", None)
+                if res[0]:
+                    x["hedge_attempt"] = 0
                 return self.paid(o, res)
             if x.get("accepted") or self.clock() - x["sent_at"] < LOOKUP_AFTER_S:
                 return 0.0, None, 0.0, "waiting to learn what the last try did"
@@ -766,9 +787,17 @@ class ReverseRunner(Runner):
             # Replay the same attempt ID if a crash followed a failed disk write.
             # A confirmed zero/partial result advances the attempt on the next buy.
             attempt = x.get("hedge_attempt", 0)
-            name = f"jontay:{o['ticker']}:{x['fill']['fill_id']}:{attempt}"
+            # The ending quantity can grow before a restart. Identify the start of
+            # this unhedged interval instead, so the previous IOC is discoverable.
+            f = x["fill"]
+            start = f.get("start_qty", 0) + f["qty"] - x["left"]
+            name = f"jontay:{o['ticker']}:{f['order_id']}:{start:.4f}:{attempt}"
             x["sent_id"] = str(uuid.uuid5(uuid.NAMESPACE_URL, name))
             x["hedge_attempt"] = attempt + 1
+            if f["order_id"] in self.recovered_orders:
+                # The previous process may have hedged while the state disk was full.
+                x["sent_at"] = self.clock() - LOOKUP_AFTER_S
+                return self.buy_hedge(x)
         x["sent_at"] = self.clock()
         self.save()  # disk errors block entries, never a hedge for an existing fill
         try:
@@ -780,6 +809,8 @@ class ReverseRunner(Runner):
             self.save()
             raise
         x.pop("sent_id")
+        if res[0]:
+            x["hedge_attempt"] = 0
         if "refused" in str(res[3]) and qty > 1 and qty != math.floor(qty):
             x["whole"] = True  # this market may not take fractions: hedge the whole contracts, the rest is a small leftover
         return self.paid(o, res)
