@@ -1,27 +1,27 @@
 {
- "day": "2026-12-29",
+ "day": "2026-12-30",
  "utc_window": [
-  "2026-12-29T07:00:00Z",
-  "2026-12-30T07:00:00Z"
+  "2026-12-30T07:00:00Z",
+  "2026-12-31T07:00:00Z"
  ],
- "as_of": "2026-12-30T16:32:30Z",
+ "as_of": "2026-12-31T16:32:43Z",
  "take_vs_skip": {
   "taken": {
-   "plans": 2264,
-   "fills": 0,
-   "unhedged_fills": 0,
+   "plans": 2156,
+   "fills": 3,
+   "unhedged_fills": 3,
    "open_leftovers": 0,
-   "value_usd": 0.0
+   "value_usd": 1.37
   },
   "skipped_at_trader_size": {
-   "plans": 1138,
+   "plans": 1870,
    "fills": 0,
    "unhedged_fills": 0,
    "open_leftovers": 0,
    "value_usd": 0.0
   },
   "skipped_too_small_to_size": 0,
-  "full_size_all_plans_usd": 0.0,
+  "full_size_all_plans_usd": 15.47,
   "skipping_saved_usd": -0.0,
   "by_kind": {
    "moneyline": {
@@ -30,9 +30,9 @@
     "fills": 0
    },
    "prop": {
-    "taken_usd": 0.0,
+    "taken_usd": 1.37,
     "skipped_usd": 0.0,
-    "fills": 0
+    "fills": 3
    },
    "spread": {
     "taken_usd": 0.0,
@@ -48,79 +48,81 @@
  },
  "ranking": {
   "used (the trader's actual picks)": {
-   "value_usd": 0.0,
-   "picks": 2264,
-   "fills": 0
+   "value_usd": 1.37,
+   "picks": 2156,
+   "fills": 3
   },
   "biggest edge first": {
-   "value_usd": 0.0,
-   "picks": 2432,
-   "fills": 0
+   "value_usd": 1.37,
+   "picks": 2444,
+   "fills": 3
   },
   "edge per dollar tied up": {
-   "value_usd": 0.0,
-   "picks": 2775,
-   "fills": 0
+   "value_usd": 1.37,
+   "picks": 2607,
+   "fills": 3
   },
   "edge + learner score (the trader's formula)": {
-   "value_usd": 0.0,
-   "picks": 2441,
-   "fills": 0
+   "value_usd": 1.37,
+   "picks": 2440,
+   "fills": 3
   },
   "perfect hindsight (ceiling)": {
-   "value_usd": 0.0,
-   "picks": 2459,
-   "fills": 0
+   "value_usd": 1.37,
+   "picks": 2449,
+   "fills": 3
   }
  },
  "hedger": {
   "health_now": {
-   "last_sync_ok": "2026-12-30T16:28:12Z",
-   "hours_since_sync": 0.1,
+   "last_sync_ok": "2026-12-31T16:21:38Z",
+   "hours_since_sync": 0.2,
    "blind": false
   },
-  "fills_seen": 0,
-  "picked_by_trader": 0,
-  "median_seconds_fill_to_hedge": null,
+  "fills_seen": 1,
+  "picked_by_trader": 1,
+  "median_seconds_fill_to_hedge": 10.0,
   "late_fills_excluded_from_speed": 0,
-  "fully_hedged_share": null,
-  "locked_usd": 0,
+  "fully_hedged_share": 1.0,
+  "locked_usd": 0.32,
   "same_fill_vs_5min_sim": {
-   "pairs": 0,
-   "fast_hedged_share": null,
-   "sim_hedged_share": null
+   "pairs": 1,
+   "fast_hedged_share": 1.0,
+   "sim_hedged_share": 0.11
   }
  },
  "reverse": {
-  "plans": 49620,
-  "fills": 12,
-  "contracts_filled": 132.41,
-  "locked_usd": 3.89,
+  "plans": 33541,
+  "fills": 26,
+  "contracts_filled": 165.25,
+  "locked_usd": 3.56,
   "unhedged_contracts": 0.0,
   "unhedged_worst_case_usd": -0.0,
-  "conservative_usd": 3.89,
-  "hedged": 12,
+  "conservative_usd": 3.56,
+  "hedged": 26,
   "PARTIAL": 0,
   "UNHEDGED": 0,
-  "median_seconds_fill_to_hedge": 1,
+  "median_seconds_fill_to_hedge": 0,
   "by_sport": {
-   "cbb": 9,
-   "nba": 3
+   "cbb": 1,
+   "nba": 13,
+   "nhl": 1,
+   "wcbb": 11
   },
   "accounting": "Polymarket US maker rebate not counted; Kalshi taker fee rounded up per order; unhedged contracts counted as lost",
   "since_start": {
-   "plans": 1131181,
-   "fills": 156,
-   "contracts_filled": 1513.59,
-   "locked_usd": 55.51,
-   "unhedged_contracts": 98.0,
-   "unhedged_worst_case_usd": -41.16,
-   "conservative_usd": 14.35
+   "plans": 1168560,
+   "fills": 177,
+   "contracts_filled": 1647.42,
+   "locked_usd": 59.01,
+   "unhedged_contracts": 103.0,
+   "unhedged_worst_case_usd": -42.21,
+   "conservative_usd": 16.8
   }
  },
  "reconcile": {
-  "both_saw": 0,
-  "sim_only": 0,
+  "both_saw": 1,
+  "sim_only": 2,
   "sim_only_within_90s_of_plan": 0,
   "hedger_only": 0,
   "hedger_only_late": 0,
@@ -129,55 +131,110 @@
   "examples": []
  },
  "gaps": {
-  "gaps": 630,
-  "too_good_to_be_real": 13,
-  "median_seconds": 541,
-  "lasted_30s_plus": 601,
+  "gaps": 515,
+  "too_good_to_be_real": 6,
+  "median_seconds": 565,
+  "lasted_30s_plus": 497,
   "catchable": 0,
   "catchable_value_usd": 0
  },
  "learner": {
-  "model_trained_on_outcomes_before": "2026-12-29T07:00:00Z",
-  "groups": 213,
-  "predicted_c_per_contract": -0.005,
+  "model_trained_on_outcomes_before": "2026-12-30T07:00:00Z",
+  "groups": 217,
+  "predicted_c_per_contract": -0.011,
   "actual_c_per_contract": 0.0,
-  "rank_correlation": null,
+  "rank_correlation": 0.021,
   "bins_low_to_high": [
    {
-    "predicted_c": -0.026,
-    "actual_c": 0.0,
-    "plans": 680,
-    "fills": 0
+    "predicted_c": -0.055,
+    "actual_c": -0.101,
+    "plans": 805,
+    "fills": 1
    },
    {
     "predicted_c": -0.002,
-    "actual_c": 0.0,
-    "plans": 680,
-    "fills": 0
+    "actual_c": 0.037,
+    "plans": 805,
+    "fills": 1
    },
    {
-    "predicted_c": -0.001,
+    "predicted_c": -0.0,
     "actual_c": 0.0,
-    "plans": 681,
+    "plans": 805,
     "fills": 0
    },
    {
     "predicted_c": 0.0,
     "actual_c": 0.0,
-    "plans": 680,
+    "plans": 805,
     "fills": 0
    },
    {
     "predicted_c": 0.003,
-    "actual_c": 0.0,
-    "plans": 681,
-    "fills": 0
+    "actual_c": 0.064,
+    "plans": 806,
+    "fills": 1
    }
   ],
   "plans_in_skip_groups": 0,
   "skip_groups_actual_usd": 0
  },
- "orders_pulled_hedge_moved": 1,
- "notable_fills": [],
+ "orders_pulled_hedge_moved": 4,
+ "notable_fills": [
+  {
+   "player_or_game": "Jamal Shead",
+   "market": "assists",
+   "sport": "nba",
+   "taken": true,
+   "status": "UNHEDGED",
+   "contracts": 6.0,
+   "value_usd": -4.86
+  },
+  {
+   "player_or_game": "Amen Thompson",
+   "market": "pra",
+   "sport": "nba",
+   "taken": true,
+   "status": "PARTIAL",
+   "contracts": 7.0,
+   "value_usd": 2.1
+  },
+  {
+   "player_or_game": "Jabari Smith Jr.",
+   "market": "rebounds",
+   "sport": "nba",
+   "taken": true,
+   "status": "PARTIAL",
+   "contracts": 8.0,
+   "value_usd": 4.12
+  },
+  {
+   "player_or_game": "Jamal Shead",
+   "market": "assists",
+   "sport": "nba",
+   "taken": true,
+   "status": "UNHEDGED",
+   "contracts": 6.0,
+   "value_usd": -4.86
+  },
+  {
+   "player_or_game": "Amen Thompson",
+   "market": "pra",
+   "sport": "nba",
+   "taken": true,
+   "status": "PARTIAL",
+   "contracts": 7.0,
+   "value_usd": 2.1
+  },
+  {
+   "player_or_game": "Jabari Smith Jr.",
+   "market": "rebounds",
+   "sport": "nba",
+   "taken": true,
+   "status": "PARTIAL",
+   "contracts": 8.0,
+   "value_usd": 4.12
+  }
+ ],
  "accounting": "conservative: hedges at the worse of book/price at fill; leftovers still open count as total losses; skipped plans valued at the size the trader would have used"
 }
